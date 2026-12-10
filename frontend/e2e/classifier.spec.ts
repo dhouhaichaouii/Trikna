@@ -36,6 +36,14 @@ test.beforeEach(() => {
 test('real XGBoost forecasts, confirmation, history and communication states', async ({page, request}) => {
   test.skip(missingModel, 'Requires the actual trained artifact')
   await login(page)
+  const citizen = process.env.HARDWARE_PUBLIC_LAB_ENABLED === 'true' ? await page.context().newPage() : null
+  const station = citizen?.locator('.public-station')
+  if (citizen && station) {
+    await citizen.goto('/')
+    await expect(station.getByText('Station A',{exact:true})).toBeVisible()
+    await expect(station.getByText('Indisponible',{exact:true})).toHaveCount(2)
+    await expect(station.getByText('Inconnu',{exact:true})).toHaveCount(2)
+  }
   await expect(field(page,'État du modèle')).toHaveText('Modèle disponible')
   await expect(field(page,'État de la prédiction')).toHaveText('Station déconnectée')
   for (const label of ['Alerte locale déclarée','Commande IA · LED rouge','Commande IA · buzzer',
@@ -67,6 +75,11 @@ test('real XGBoost forecasts, confirmation, history and communication states', a
   await expect(field(page,'État de la prédiction')).toHaveText('Alerte anticipée confirmée')
   await expect(field(page,'Compteur de confirmation')).toHaveText('3/3')
   await expect(field(page,'Alerte anticipée')).toHaveText('Confirmée')
+  if (station) {
+    await expect(station.getByText('Alerte anticipée confirmée',{exact:true})).toBeVisible({timeout:6500})
+    await expect(station.getByText('Risque anticipé',{exact:true}).locator('..')).toContainText(/Élevé|Critique/)
+    await expect(station.getByText('Niveau d’eau actuel',{exact:true}).locator('..')).toContainText('2,46 cm')
+  }
   await expect(field(page,'Dernière prédiction avec score')).not.toHaveText('—')
   await expect(field(page,'Seuil de classification')).toContainText('59')
   await expect(page.getByRole('img', {name:'Graphique de l’historique des scores de risque'})).toBeVisible()

@@ -47,6 +47,7 @@ textarea { min-height:130px; resize:vertical }
 .hero-actions { display:flex; flex-wrap:wrap; gap:12px 20px; margin-top:24px }
 .hero-actions a { color:inherit; font-weight:650; text-decoration:underline; text-underline-offset:4px }
 .hero > .card { min-width:0; color:var(--navy) }
+.public-station + .public-station { border-block-start:1px solid var(--border); margin-block-start:12px }
 .public-form input:not([type=file]),.public-form select,.public-form textarea { padding:15px; border-radius:21px }
 .public-form input[type=file] { background:none; border:0; padding:4px 0 }
 .public-form small { color:var(--muted); text-align:center }

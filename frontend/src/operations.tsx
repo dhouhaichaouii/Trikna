@@ -87,7 +87,7 @@ export function AlertsPage() {
   if(status) p.set('status',status)
   const polling = connected ? undefined : stationPollingMs
   const alerts = useApi<Alert[]>('/alerts?'+p,true,polling)
-  const reports = useApi<CitizenReport[]>('/citizen-reports',true,polling)
+  const reports = useApi<CitizenReport[]>('/citizen-reports',true,stationPollingMs)
   const client = useQueryClient()
   const action = useMutation({mutationFn:({path,method,body}:{path:string;method:string;body?:unknown})=>call(path,method,body),
     onSuccess:()=>client.invalidateQueries()})

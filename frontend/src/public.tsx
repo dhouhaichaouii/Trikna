@@ -1,12 +1,12 @@
 import { useState, type FormEvent } from 'react'
-import { Link, NavLink, Outlet, useOutletContext } from 'react-router-dom'
+import { Link, NavLink, Outlet } from 'react-router-dom'
 import { MapPin, Upload } from 'lucide-react'
 import { useMutation } from '@tanstack/react-query'
 import { call, useApi, useStream } from './api'
 import { BrandLink } from './brand'
 import { Card, State, Status, Timestamp } from './components'
 import { LanguagePicker, useLocale } from './i18n'
-import type { Station } from './types'
+import type { PublicStation } from './types'
 
 export const categories = {
   flooded_road: ['Flooded road','Route inondée','طريق مغمور'], ford: ['Submerged ford','Gué submergé','معبر مغمور'],
@@ -16,31 +16,41 @@ export const categories = {
 
 export function PublicLayout() {
   const { t } = useLocale()
-  const connected = useStream(false)
+  useStream(false)
   return <><header className="public-nav"><BrandLink className="public-brand"/><nav>
     <NavLink end to="/">{t('Home','Accueil','الرئيسية')}</NavLink>
     <NavLink to="/report">{t('Report danger','Signaler','الإبلاغ')}</NavLink>
     <NavLink to="/expert">{t('Expert area','Espace expert','مساحة الخبراء')}</NavLink>
-  </nav><LanguagePicker/></header><Outlet context={connected}/></>
+  </nav><LanguagePicker/></header><Outlet/></>
 }
 
-function usePublicStations() {
-  const connected = useOutletContext<boolean>()
-  return useApi<Station[]>('/public/stations', true, connected ? undefined : 5000)
-}
-
-function CrossingList({ stations }: { stations: Station[] }) {
-  const { t } = useLocale()
+function CrossingList({ stations }: { stations: PublicStation[] }) {
+  const { t, lang } = useLocale()
   if (!stations.length) return <p className="state">{t('No public stations available','Aucune station publique disponible','لا توجد محطات عامة متاحة')}</p>
-  return <>{stations.map(s => <div className="list-row" key={s.id}>
-    <strong><MapPin size={16}/>{s.name}{s.source === 'SIMULATED' && <small>{t('Simulated crossing','Passage simulé','معبر تجريبي')}</small>}</strong>
-    <Status risk={s.risk}/><Timestamp value={s.last_update}/>
-  </div>)}</>
+  const unavailable = t('Unavailable','Indisponible','غير متاح')
+  const levelFormat = new Intl.NumberFormat(lang, {maximumFractionDigits:2})
+  return <>{stations.map(s => {
+    const level = s.latest?.water_level_cm
+    return <section className="public-station" key={s.id}>
+      <div className="list-row">
+        <strong><MapPin size={16}/>{s.name}{s.source === 'SIMULATED' && <small>{t('Simulated crossing','Passage simulé','معبر تجريبي')}</small>}</strong>
+        <span>{s.available ? t('Available','Disponible','متاح') : unavailable}</span>
+      </div>
+      <dl className="details">
+        <div><dt>{t('Current water level','Niveau d’eau actuel','مستوى المياه الحالي')}</dt><dd>{level == null ? unavailable : levelFormat.format(level)+' cm'}</dd></div>
+        <div><dt>{t('Observed risk','Risque observé','الخطر المرصود')}</dt><dd><Status risk={s.risk}/></dd></div>
+        <div><dt>{t('Anticipated risk','Risque anticipé','الخطر المتوقع')}</dt><dd><Status risk={s.predicted_risk_level} anticipated/></dd></div>
+        <div><dt>{t('Last data update','Dernière mise à jour','آخر تحديث للبيانات')}</dt><dd><Timestamp value={s.last_update}/></dd></div>
+      </dl>
+      {s.anticipatory_alert_confirmed && <p className="ai-alert-label" role="status">{t('Anticipatory alert confirmed','Alerte anticipée confirmée','تأكد الإنذار الاستباقي')}</p>}
+    </section>
+  })}</>
 }
 
 export function Home() {
   const { t } = useLocale()
-  const stations = usePublicStations()
+  // Predictions are calculated asynchronously, after the public telemetry event.
+  const stations = useApi<PublicStation[]>('/public/stations', true, 5000)
   return <main><section className="hero"><div className="hero-copy">
     <h1>{t('Flood monitoring','Surveillance des crues','مراقبة الفيضانات')}</h1>
     <p>{t('See reported conditions at monitored crossings and report a local hazard.',
@@ -51,7 +61,7 @@ export function Home() {
     </nav>
   </div><Card title={t('Public stations','Stations publiques','المحطات العامة')}>
     <State loading={stations.isPending} error={stations.error}/>
-    {stations.data && <CrossingList stations={stations.data}/>}
+    {!stations.isError && stations.data && <CrossingList stations={stations.data}/>}
   </Card></section></main>
 }
 

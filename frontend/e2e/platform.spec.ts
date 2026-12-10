@@ -22,10 +22,10 @@ test('official icon loads in citizen, login and expert layouts at all viewport s
     for (const width of [1440, 768, 390]) {
       await page.setViewportSize({width,height:900})
       await expect(image).toBeVisible()
-      const box = await image.boundingBox()
-      expect(box?.width).toBeGreaterThan(0)
-      expect(box?.height).toBe(box?.width)
-      expect(box!.x + box!.width).toBeLessThanOrEqual(width)
+      await expect.poll(async () => {
+        const box = await image.boundingBox()
+        return box != null && box.width > 0 && box.height === box.width && box.x + box.width <= width
+      }).toBe(true)
     }
   }
 })
@@ -102,6 +102,15 @@ test('expert navigation and live WebSocket update',async({page,request})=>{
     for (const [link,heading] of expertPages) {
       await page.getByRole('link',{name:link,exact:true}).click()
       await expect(page.getByRole('heading',{name:heading,exact:true})).toBeVisible()
+      if (link === 'Alertes et événements') {
+        await expect(page.getByRole('combobox',{name:'État du signalement'}).first()).toBeVisible()
+        const location = 'Signalement direct '+crypto.randomUUID()
+        const report = await request.post('/api/v1/citizen-reports',{multipart:{
+          category:'ford', location, description:'Signalement reçu pendant la consultation Expert.'
+        }})
+        expect(report.status()).toBe(201)
+        await expect(page.getByText(location,{exact:false})).toBeVisible({timeout:9000})
+      }
     }
     await page.setViewportSize({width:390,height:844})
     await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390)

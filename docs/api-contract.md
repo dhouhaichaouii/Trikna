@@ -24,4 +24,6 @@ The [IoT communication contract](hardware-integration.md) covers local clock syn
 
 The [actuator command contract](actuator-command-contract.md) describes the optional XGBoost decision in the single-telemetry response and its expiration.
 
-The lab station is visible to experts. The citizen homepage only lists stations registered as public.
+The citizen homepage uses `GET /api/v1/public/stations`. The response contains station identity and source, availability, last update, current raw water level, observed risk, anticipated risk and whether the anticipatory alert is confirmed. Stale or invalid readings yield an unavailable level and unknown risks. Model metadata and scores remain in the expert API.
+
+In HARDWARE mode, `HARDWARE_PUBLIC_LAB_ENABLED=true` adds `TRIKNA-LAB` to this response while keeping its laboratory status. The flag defaults to false. Citizen report submissions notify connected expert views after the database commit. The report list also refreshes every five seconds.

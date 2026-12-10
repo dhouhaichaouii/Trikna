@@ -2,7 +2,7 @@
 
 The validated `pluie_presente` demonstration for `C_22_masquage_pluie` uses `40.0` mm/h for all four weather inputs in `backend/app/weather_config.py`. They are fixed laboratory assumptions identified by `FIXED_DEMO_ASSUMPTION`. They do not enter station rainfall telemetry. Rebuild and restart the API after editing the file.
 
-## Preparing features for a future integration
+## Preparing features for inference
 
 `backend.app.feature_engineering.prepare_features(history, as_of=...)` prepares the ordered 18 hydraulic and four configured weather features. It uses the existing causal filter on a one-second grid and excludes acquisitions dated or received after `as_of`. For historical replay, supply `received_at` as well as the acquisition `timestamp`. Pass observations of one station only. The newest known boot bounds the input history.
 
@@ -10,7 +10,7 @@ The validated `pluie_presente` demonstration for `C_22_masquage_pluie` uses `40.
 
 ## Dataset evidence
 
-The available adjacent files are `data_weather/ml_weather_dataset.csv`, `data_weather/feature_columns_weather.txt`, and the generator, filter, feature and target scripts under `code/`. The original training notebook was not available. The provided fitted model was exported to native XGBoost JSON.
+The inspected training materials include the separately maintained dataset, generator and preprocessing scripts, plus the saved `flood_model_colab.ipynb` outputs. The [README](../README.md#held-out-synthetic-test-results) records the held-out metrics and their scope. The fitted model was exported to native XGBoost JSON for deployment.
 
 | Column | Aggregation over forecast intensity | Units | Observed CSV min–max |
 | --- | --- | --- | --- |
@@ -27,6 +27,6 @@ La pile matérielle monte `models/` en lecture seule sous `XGB_MODEL_DIR`. Elle 
 
 Le script de génération des cibles définit `target_30s` sur les instants **t+1 à t+30 inclus**. Le niveau vrai est sous 5 cm à t, puis atteint au moins 5 cm dans la fenêtre pour la classe positive. En exploitation, un niveau brut ou filtré déjà à 5 cm ou plus exclut l'acquisition du domaine du classificateur. La sortie est la probabilité de la classe 1, avec les 22 colonnes dans l'ordre d'entraînement et sans normalisation supplémentaire. La série de niveaux futurs `points` reste vide.
 
-Le seuil de score est celui enregistré dans les métadonnées, `0.5900000000000001`. Le compteur augmente pour un score supérieur ou égal au seuil sur chaque seconde d'acquisition consécutive. Trois scores consécutifs ouvrent une alerte anticipée `predicted_flood`. Un score inférieur, une prédiction indisponible, une interruption de la série ou un redémarrage réinitialise la confirmation. Le notebook n'était pas présent pour vérifier d'autres détails de sa logique de confirmation. L'alerte anticipée et l'alerte critique observée sont enregistrées séparément.
+The exact score threshold recorded in the metadata is `0.5900000000000001`. The counter increases for each consecutive acquisition second at or above the threshold. Three scores open an anticipatory `predicted_flood` alert. A lower score, unavailable prediction, acquisition gap, or reboot resets confirmation. This temporal policy is evaluated separately from the notebook's per-sample metrics. Anticipatory and observed critical alerts are recorded separately.
 
 Les résultats restent dans la table `predictions`. Les endpoints expert existants `GET /api/v1/stations/{station_id}/predictions` et `POST /api/v1/stations/{station_id}/predictions/run` exposent le score, le seuil, l'horizon, la confirmation, les horodatages, la provenance météo et la raison d'indisponibilité. Le déclenchement manuel réutilise la décision de la seconde déjà traitée.

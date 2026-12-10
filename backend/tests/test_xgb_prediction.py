@@ -126,6 +126,34 @@ def test_ready_confirmation_dedup_and_observed_alert_coexistence(classifier_stat
     assert client.get(PREDICTIONS, headers=expert).json()["confirmation_count"] == 0
 
 
+def test_public_lab_is_opt_in_and_reuses_fresh_classifier_result(classifier_station, monkeypatch):
+    client, _, send, refresh, _, clock, start = classifier_station
+    public = API + "/public/stations"
+    monkeypatch.delenv("HARDWARE_PUBLIC_LAB_ENABLED", raising=False)
+    assert client.get(public).json() == []
+    monkeypatch.setenv("HARDWARE_PUBLIC_LAB_ENABLED", "true")
+    empty, = client.get(public).json()
+    assert empty["id"] == SID and not empty["available"] and empty["latest"] is None
+    assert empty["risk"] == empty["predicted_risk_level"] == "UNKNOWN"
+    assert set(empty) == {"id", "name", "source", "available", "latest", "risk", "last_update",
+                          "predicted_risk_level", "anticipatory_alert_confirmed"}
+    for second in range(23):
+        mode = "LORA_RELAY" if second >= 21 else "WIFI_DIRECT"
+        assert send(second, communication_mode=mode).status_code == 200
+        refresh()
+        if second >= 20:
+            current, = client.get(public).json()
+            assert current["available"] and current["latest"] == {"water_level_cm": 2}
+            assert current["predicted_risk_level"] == "HIGH"
+            assert current["anticipatory_alert_confirmed"] is (second == 22)
+    assert client.get(PREDICTIONS).status_code == 401
+    clock[0] = start + timedelta(seconds=32)
+    expired, = client.get(public).json()
+    assert not expired["available"] and expired["latest"] == {"water_level_cm": None}
+    assert expired["risk"] == expired["predicted_risk_level"] == "UNKNOWN"
+    assert not expired["anticipatory_alert_confirmed"]
+
+
 def test_actuator_lease_over_both_paths_and_off_on_fault_restart_or_expiry(classifier_station, monkeypatch):
     client, expert, send, refresh, _, clock, start = classifier_station
     monkeypatch.setenv("ACTUATOR_COMMAND_VALIDITY_MS", "4000")

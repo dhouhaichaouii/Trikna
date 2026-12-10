@@ -64,8 +64,36 @@ def me(actor: Operator):
 
 @router.get("/public/stations", tags=["Citizen"])
 def public_stations():
+    show_lab = setting("HARDWARE_PUBLIC_LAB_ENABLED", "false").strip().lower() == "true"
     with Session() as db:
-        return [s for s in all_stations(db, True) if not (s["source"] == "HARDWARE" and s.get("laboratory"))]
+        result = []
+        rows = db.scalars(select(Station).where(Station.source == SOURCE).order_by(Station.id))
+        for row in rows:
+            if row.source == "HARDWARE" and row.info.get("laboratory") and not (
+                show_lab and row.id == "TRIKNA-LAB"
+            ):
+                continue
+            data = snapshot(db, row, public=True)
+            latest = data["latest"]
+            available = (data["health"] != "OFFLINE" and latest is not None
+                         and latest["sensor_valid"] and latest["water_level_cm"] is not None)
+            forecast = (
+                xgb_prediction.current_prediction(db, row.id)
+                if available and row.source == "HARDWARE" and xgb_prediction.model_directory() else None
+            )
+            result.append({
+                "id": row.id,
+                "name": data["name"],
+                "source": row.source,
+                "available": available,
+                "latest": {"water_level_cm": latest["water_level_cm"] if available else None} if latest else None,
+                "risk": data["risk"] if available else "UNKNOWN",
+                "last_update": data["last_update"],
+                "predicted_risk_level": forecast["predicted_risk_level"] if forecast else "UNKNOWN",
+                "anticipatory_alert_confirmed": bool(forecast and forecast["available"] and
+                                                     forecast["anticipatory_alert_confirmed"]),
+            })
+        return result
 
 
 @router.get("/stations", tags=["Monitoring"])
@@ -314,7 +342,9 @@ async def submit_report(category: Annotated[Categories, Form()], location: Annot
                               "description": description.strip(), "status": "pending", "source": "CITIZEN"})
         db.add(report)
         db.flush()
-        return {"id": report.id, "status": "pending"}
+        report_id = report.id
+    publish([("citizen_report.created", {"report_id": report_id})])
+    return {"id": report_id, "status": "pending"}
 
 
 @router.get("/citizen-reports", tags=["Citizen"])

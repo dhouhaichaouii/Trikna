@@ -49,6 +49,10 @@ Start-Process 'http://127.0.0.1:8080'
 
 Les URL supposent les ports par défaut. Utiliser les ports configurés localement si nécessaire. La station déjà enregistrée est conservée dans PostgreSQL.
 
+## Visibilité citoyenne pendant la démonstration
+
+Pour la démonstration citoyenne, définir `HARDWARE_PUBLIC_LAB_ENABLED=true` dans `.env.hardware` avant la mise à jour de la pile. Le réglage est désactivé par défaut et s’applique uniquement à `TRIKNA-LAB`. La station conserve son statut de laboratoire.
+
 ## Accès depuis le réseau local
 
 Identifier l'interface Wi-Fi ou Ethernet reliée au même réseau que l'ESP32.

@@ -1,6 +1,11 @@
 export type Risk = 'NORMAL' | 'MODERATE' | 'HIGH' | 'CRITICAL' | 'UNKNOWN'
 export type CommunicationMode = 'WIFI_DIRECT' | 'LORA_RELAY'
 export type CommunicationState = CommunicationMode | 'DISCONNECTED' | 'UNKNOWN'
+export type PublicStation = {
+  id: string; name: string; source: 'HARDWARE' | 'SIMULATED'; available: boolean; last_update: string | null;
+  latest: { water_level_cm: number | null } | null; risk: Risk;
+  predicted_risk_level: Risk; anticipatory_alert_confirmed: boolean;
+}
 export type Reading = {
   timestamp: string; message_id: string; received_at: string; water_level_cm: number | null; flow_rate_l_min: number | null;
   water_level_filled_cm?: number | null; water_level_filtered_cm?: number | null;
