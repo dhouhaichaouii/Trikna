@@ -16,6 +16,22 @@ TRIKNA is an IoT and AI-based flood-monitoring and early-warning prototype for v
 
 Developed by **QUEENS TEAM** for the **TSYP14 Technical Challenge**.
 
+## Live Demo — Try TRIKNA Online
+
+The public Render URL is pending deployment. Once verified, this section will link directly to the Citizen homepage and the Expert dashboard.
+
+| Demo access | Value |
+| --- | --- |
+| Citizen interface | Public URL pending, path `/` |
+| Expert dashboard | Public URL pending, path `/expert` |
+| Shared Expert login | `jury-demo` / `Try-Trikna-2026` |
+
+The public account is for a shared simulation database. **TRIKNA-001** shows the real XGBoost classifier on simulated measurements. Other stations can show the existing synthetic or baseline forecasts. Use sample reports and photos without personal information.
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2Fdhouhaichaouii%2FTrikna)
+
+Follow the [Render deployment and verification guide](docs/render-deployment.md).
+
 ## Quick Start — Run the Application
 
 ### 1. Prerequisites

@@ -67,6 +67,7 @@ export function Home() {
 
 export function ReportDanger() {
   const { t } = useLocale()
+  const demo = useApi<{public_demo?: boolean}>('/health')
   const [category,setCategory] = useState<keyof typeof categories>('flooded_road')
   const submit = useMutation({ mutationFn:(body:FormData) => call<{id:number}>('/citizen-reports','POST',body) })
   const send = (event:FormEvent<HTMLFormElement>) => {
@@ -80,6 +81,9 @@ export function ReportDanger() {
   }
   return <main className="report-page">
     <h1>{t('Report a danger','Signaler un danger','الإبلاغ عن خطر')}</h1>
+    {demo.data?.public_demo && <p>{t('Shared demo. Submit sample reports without personal information. Photos up to 1 MiB.',
+      'Démo partagée. Envoyez des exemples sans données personnelles. Photos de 1 Mio maximum.',
+      'عرض مشترك. أرسل أمثلة دون معلومات شخصية. الحد الأقصى للصور 1 ميبيبايت.')}</p>}
     <p>{t('Describe a dangerous or flooded crossing for the monitoring team.','Décrivez un passage dangereux ou inondé à l’équipe de surveillance.','صف معبرًا خطيرًا أو مغمورًا لفريق المراقبة.')}</p>
     <form className="public-form" onSubmit={send}>
       <div className="categories">{(Object.keys(categories) as (keyof typeof categories)[]).map(key =>

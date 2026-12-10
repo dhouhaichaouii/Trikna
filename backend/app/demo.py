@@ -3,7 +3,7 @@ from math import sin
 
 from sqlalchemy import select
 
-from .config import SOURCE, iso, now, setting
+from .config import DEMO_STATION, PUBLIC_DEMO, SOURCE, iso, now, setting
 from .db import Alert, CitizenReport, DeviceEvent, Maintenance, Observation, Station, StationConfig, User
 from .monitoring import risk
 from .schema import StationSettings, Telemetry
@@ -30,7 +30,9 @@ def seed(db):
         sid = f"TRIKNA-{i+1:03}"
         if db.get(Station, sid):
             continue
-        config = StationSettings(stale_seconds=45 if i == 0 else 180).model_dump()
+        config = (StationSettings(warning=4, critical=5, stale_seconds=10, sampling_seconds=1)
+                  if PUBLIC_DEMO and sid == DEMO_STATION
+                  else StationSettings(stale_seconds=45 if i == 0 else 180)).model_dump()
         db.add(Station(id=sid, source=SOURCE, info={"name": name, "region": region, "latitude": lat,
                                                    "longitude": lon, "laboratory": i == 0}))
         db.flush()

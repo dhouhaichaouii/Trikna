@@ -7,7 +7,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from .config import SOURCE, iso, now, setting
+from .config import SOURCE, classifier_enabled, iso, now, setting
 from .db import Prediction, Station
 from .monitoring import latest, observations, options, stale
 from .nexus_features import inputs as nexus_inputs
@@ -217,6 +217,10 @@ def refresh_demo(db):
     events = []
     cutoff = iso(now()-timedelta(minutes=1))
     for sid in db.scalars(select(Station.id).where(Station.source == "SIMULATED")):
+        if classifier_enabled(sid, "SIMULATED"):
+            _, emitted = xgb_prediction.refresh_station(db, sid)
+            events.extend(emitted)
+            continue
         prior = db.scalar(select(Prediction).where(Prediction.station_id == sid).order_by(Prediction.id.desc()).limit(1))
         recent = latest(db, sid)
         if recent and not stale(recent, options(db, sid)) and (

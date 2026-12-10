@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 from fastapi import HTTPException
 from sqlalchemy import and_, or_, select, update
 
-from .config import SOURCE, iso, now, station_stale_seconds
+from .config import PUBLIC_DEMO, SOURCE, classifier_enabled, iso, now, station_stale_seconds
 from .db import Alert, DeviceEvent, Observation, Station, StationConfig
 from .preprocessing import AcquisitionFilter, LOOKBACK_SECONDS
 from .schema import StationSettings
@@ -142,6 +142,8 @@ def snapshot(db, row, public=False):
     else:
         result.update(latest=p, settings=settings, alerts=[alert_dict(a) for a in active],
                       lora_module_detected=p.get("lora_module_detected") if not old else None)
+        if PUBLIC_DEMO:
+            result.update(public_demo=True, classifier_enabled=classifier_enabled(row.id, row.source))
     return result
 
 

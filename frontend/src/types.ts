@@ -27,6 +27,7 @@ export type Station = {
   hardware_profile?: string; tank_height_cm?: number; max_water_level_cm?: number; ramp_height_cm?: number;
   health: string; risk: Risk; stale: boolean; latest: Reading | null; last_update: string | null; active_alerts: number; authority_road_status: string | null;
   communication_state?: CommunicationState;
+  public_demo?: boolean; classifier_enabled?: boolean;
   lora_module_detected?: boolean | null;
   settings: Settings; alerts?: Alert[]; warnings?: string[]; events?: RecordItem[]; maintenance?: RecordItem[]
 }
@@ -41,6 +42,7 @@ export type Prediction = {
 }
 export type PredictionReason = 'DISCONNECTED' | 'SENSOR_FAULT' | 'COLLECTING' | 'CRITICAL_REACHED' | 'MODEL_UNAVAILABLE' | 'PREDICTION_UNAVAILABLE'
 export type ClassifierPrediction = Prediction & {
+  water_level_filtered_cm?: number | null;
   model_available: boolean; reason_code: PredictionReason | null; checked_at: string;
   event_threshold_cm: number | null; classification_threshold: number | null; horizon_seconds: number | null;
   input_timestamp: string | null; score: number | null;

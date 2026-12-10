@@ -4,6 +4,7 @@ from contextlib import suppress
 from fastapi import HTTPException, WebSocketDisconnect
 
 from .security import subject
+from .config import PUBLIC_DEMO, setting
 
 clients = set()
 
@@ -19,6 +20,10 @@ def publish(events):
 
 
 async def stream(socket):
+    origin = setting("RENDER_EXTERNAL_URL", "").rstrip("/")
+    if PUBLIC_DEMO and (len(clients) >= 40 or (origin and socket.headers.get("origin") != origin)):
+        await socket.close(1008)
+        return
     await socket.accept()
     public = socket.query_params.get("scope") == "public"
     if not public:

@@ -12,11 +12,12 @@ from PIL import Image, UnidentifiedImageError
 from pydantic import AwareDatetime
 from sqlalchemy import func, select, text
 
-from .config import SIM_ENABLED, SOURCE, iso, now, setting, station_stale_seconds
+from .config import PUBLIC_DEMO, SIM_ENABLED, SOURCE, classifier_enabled, iso, now, setting, station_stale_seconds
 from .db import Alert, Audit, CitizenReport, DeviceEvent, Maintenance, Prediction, Session, Station, StationConfig, User
 from .monitoring import alert_dict, alerts_for, condition, ingest, measurement_limit, observation_series, observations, options, snapshot, station
 from .prediction import forecast
 from .realtime import publish
+from .public_demo import PHOTO_LIMIT, REPORT_LIMIT
 from .schema import ForecastRequest, Login, ReportStatus, StationId, StationSettings, Telemetry
 from . import xgb_prediction
 from .security import expert, ingest_identity, token, verify_password
@@ -38,7 +39,8 @@ def all_stations(db, public=False):
 def health():
     with Session() as db:
         db.execute(text("SELECT 1"))
-    return {"status": "ok", "source": SOURCE, "simulation_enabled": SIM_ENABLED}
+    return {"status": "ok", "source": SOURCE, "simulation_enabled": SIM_ENABLED,
+            **({"public_demo": True} if PUBLIC_DEMO else {})}
 
 
 @router.get("/time", tags=["System"])
@@ -49,6 +51,8 @@ def server_time(response: Response):
 
 @router.post("/auth/login", tags=["Authentication"])
 def login(body: Login):
+    if PUBLIC_DEMO and body.username != setting("DEMO_USER", "jury-demo"):
+        raise HTTPException(401, "Invalid username or password")
     with Session.begin() as db:
         user = db.get(User, body.username)
         if not user or not verify_password(body.password, user.password):
@@ -79,7 +83,7 @@ def public_stations():
                          and latest["sensor_valid"] and latest["water_level_cm"] is not None)
             forecast = (
                 xgb_prediction.current_prediction(db, row.id)
-                if available and row.source == "HARDWARE" and xgb_prediction.model_directory() else None
+                if available and classifier_enabled(row.id, row.source) else None
             )
             result.append({
                 "id": row.id,
@@ -149,6 +153,8 @@ def station_health(station_id: StationId, actor: Operator):
 
 @router.patch("/stations/{station_id}/settings", tags=["Configuration"])
 def settings(station_id: StationId, body: StationSettings, actor: Operator):
+    if PUBLIC_DEMO:
+        raise HTTPException(403, "Station settings are read-only in the public demo")
     with Session.begin() as db:
         row = station(db, station_id)
         limit = measurement_limit(row.info)
@@ -221,7 +227,7 @@ def history(station_id: StationId, actor: Operator, start: AwareDatetime | None 
 def predictions(station_id: StationId, actor: Operator):
     with Session() as db:
         row_station = station(db, station_id)
-        if row_station.source == "HARDWARE" and xgb_prediction.model_directory():
+        if classifier_enabled(station_id, row_station.source):
             return xgb_prediction.current_prediction(db, station_id)
         current = snapshot(db, row_station)
         row = db.scalar(select(Prediction).where(Prediction.station_id == station_id).order_by(Prediction.id.desc()).limit(1))
@@ -235,7 +241,8 @@ def predictions(station_id: StationId, actor: Operator):
 def prediction_history(station_id: StationId, actor: Operator, limit: int = Query(300, ge=1, le=1200)):
     with Session() as db:
         row = station(db, station_id)
-        return {"items": xgb_prediction.score_history(db, station_id, limit) if row.source == "HARDWARE" else []}
+        return {"items": xgb_prediction.score_history(db, station_id, limit)
+                if row.source == "HARDWARE" or classifier_enabled(station_id, row.source) else []}
 
 
 def run_forecast(station_id, body, actor):
@@ -243,7 +250,7 @@ def run_forecast(station_id, body, actor):
         raise HTTPException(422, "Hardware stations only support the configured real model")
     with Session.begin() as db:
         row_station = station(db, station_id)
-        if row_station.source == "HARDWARE" and xgb_prediction.model_directory():
+        if classifier_enabled(station_id, row_station.source):
             if body.unit not in (None, "seconds") or body.horizons not in (None, [30]):
                 raise HTTPException(422, "The XGBoost classifier uses a fixed 30-second horizon")
             output, events = xgb_prediction.refresh_station(db, station_id)
@@ -333,11 +340,16 @@ async def submit_report(category: Annotated[Categories, Form()], location: Annot
     if photo and photo.filename:
         if photo.content_type not in {"image/jpeg", "image/png", "image/webp"}:
             raise HTTPException(415, "Unsupported photo type")
-        payload = await photo.read(5_000_001)
-        if len(payload) > 5_000_000:
-            raise HTTPException(413, "Photo exceeds 5 MB")
+        limit = PHOTO_LIMIT if PUBLIC_DEMO else 5_000_000
+        payload = await photo.read(limit + 1)
+        if len(payload) > limit:
+            raise HTTPException(413, "Photo exceeds the upload limit" if PUBLIC_DEMO else "Photo exceeds 5 MB")
         image = await asyncio.to_thread(image_bytes, payload)
+        if PUBLIC_DEMO and len(image) > limit:
+            raise HTTPException(413, "Processed photo exceeds the upload limit")
     with Session.begin() as db:
+        if PUBLIC_DEMO and db.scalar(select(func.count()).select_from(CitizenReport)) >= REPORT_LIMIT:
+            raise HTTPException(429, "Public demo report capacity reached")
         report = CitizenReport(timestamp=iso(), photo=image, data={"category": category, "location": location.strip(),
                               "description": description.strip(), "status": "pending", "source": "CITIZEN"})
         db.add(report)

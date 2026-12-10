@@ -31,7 +31,7 @@ function dates(start:string,end:string) {
 export function PredictionPage() {
   const {station,connected} = useExpert()
   if (!station) return null
-  return station.source === 'HARDWARE'
+  return station.source === 'HARDWARE' || station.classifier_enabled
     ? <HardwarePredictionPage station={station} polling={connected ? undefined : stationPollingMs}/>
     : <SimulationPredictionPage/>
 }
@@ -234,6 +234,7 @@ export function SimulationPage() {
 
 function SimulationLab() {
   const {t} = useLocale()
+  const {station} = useExpert()
   const client = useQueryClient()
   const simulation = useApi<Simulation>('/simulation/status',true,1200)
   const scenarios = useApi<Record<string,string>>('/simulation/scenarios')
@@ -259,7 +260,7 @@ function SimulationLab() {
     <Card title={t('Simulator controls','Commandes du simulateur','التحكم بالمحاكي')} detail={state.status}>
       <div className="filters">{[['start',t('Start','Démarrer','بدء')],['pause',t('Pause','Pause','إيقاف مؤقت')],['stop',t('Stop','Arrêter','إيقاف')],['reset',t('Reset','Réinitialiser','إعادة ضبط')]].map(([k,label])=><button className={k==='start'?'primary':'secondary'} key={k} disabled={action.isPending} onClick={()=>send(k)}>{label}</button>)}</div>
       <div className="filters"><label>{t('Scenario','Scénario','السيناريو')}<select value={state.scenario} onChange={e=>send('scenario',{scenario:e.target.value})}>{Object.entries(scenarios.data||{}).map(([k,label])=><option key={k} value={k}>{t(label,...(translations[k]||[label,label]))}</option>)}</select></label>
-      <label>{t('Speed','Vitesse','السرعة')}<select value={state.speed} onChange={e=>send('controls',{speed:Number(e.target.value)})}>{[.25,.5,1,2,5,10,20].map(n=><option key={n} value={n}>{n}×</option>)}</select></label></div>
+      <label>{t('Speed','Vitesse','السرعة')}<select disabled={station?.public_demo} value={state.speed} onChange={e=>send('controls',{speed:Number(e.target.value)})}>{[.25,.5,1,2,5,10,20].map(n=><option key={n} value={n}>{n}×</option>)}</select></label></div>
       <form className="filters" onSubmit={e=>{e.preventDefault();send('controls',{water_level_cm:level,flow_rate_l_min:flow})}}>
         <label>{t('Water level (cm)','Niveau d’eau (cm)','مستوى المياه (سم)')}<input type="number" min="0" max="100" step=".1" value={level} onChange={e=>setLevel(Number(e.target.value))}/></label>
         <label>{t('Flow (L/min)','Débit (L/min)','التدفق (ل/د)')}<input type="number" min="0" max="100" step=".1" value={flow} onChange={e=>setFlow(Number(e.target.value))}/></label>

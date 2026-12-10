@@ -12,7 +12,7 @@ from uuid import uuid4
 import httpx
 from dotenv import load_dotenv
 
-from backend.app.config import iso, now
+from backend.app.config import PUBLIC_DEMO, iso, now
 from backend.app.schema import Telemetry
 from .scenarios import SCENARIOS
 
@@ -20,10 +20,11 @@ log = logging.getLogger("trikna.simulator")
 
 
 class Edge:
-    def __init__(self, seed=42, maximum=30, noise=.12, battery=92, duration=45):
+    def __init__(self, seed=42, maximum=30, noise=.12, battery=92, duration=45, level_scale=1):
         self.rng = random.Random(seed)
         self.maximum, self.noise, self.initial_battery, self.duration = maximum, noise, battery, duration
         self.level = 5
+        self.level_scale = level_scale
         self.tick = 0
         self.buffer = []
         self.scenario = None
@@ -37,7 +38,7 @@ class Edge:
         t = min(1, self.tick * interval / self.duration)
         targets = {"slow_rise": 5+11*t, "rapid_flood": 5+25*t, "critical": 22+8*t,
                    "recession": 25-21*t, "frozen": 7, "lora_loss": 5+25*t}
-        target = targets.get(scenario, 5)
+        target = targets.get(scenario, 5) * self.level_scale
         noise = self.rng.gauss(0, self.noise) if scenario != "frozen" else 0
         level = round(min(self.maximum, max(0, manual.get("water_level_cm", target+noise))), 2)
         self.recent.append(level)
@@ -79,6 +80,8 @@ class Gateway:
 
     def upload(self, edge, message):
         edge.buffer.append(message)
+        if PUBLIC_DEMO and len(edge.buffer) > 120:
+            del edge.buffer[0]
         if not message.lora_connected:
             return
         while edge.buffer:
@@ -104,7 +107,11 @@ def replay(client, path, sid, speed):
 
 
 def run(args, client):
-    edges = [Edge(args.seed+i, args.maximum, args.noise, args.battery, args.duration) for i in range(args.stations)]
+    def new_edges():
+        return [Edge(args.seed+i, args.maximum, args.noise, args.battery, args.duration, args.level_scale)
+                for i in range(args.stations)]
+
+    edges = new_edges()
     gateway = Gateway(client)
     reset = None
     state = None
@@ -119,7 +126,7 @@ def run(args, client):
             time.sleep(2)
             continue
         if reset is not None and reset != state["reset"]:
-            edges = [Edge(args.seed+i, args.maximum, args.noise, args.battery, args.duration) for i in range(args.stations)]
+            edges = new_edges()
         reset = state["reset"]
         if state["status"] != "running":
             time.sleep(.5)
@@ -158,10 +165,11 @@ def main():
     parser.add_argument("--duration", type=float, default=45)
     parser.add_argument("--maximum", type=float, default=30)
     parser.add_argument("--noise", type=float, default=.12)
+    parser.add_argument("--level-scale", type=float, default=1)
     parser.add_argument("--battery", type=float, default=92)
     parser.add_argument("--csv")
     args = parser.parse_args()
-    if any(v is not None and v <= 0 for v in (args.interval,args.speed,args.duration,args.maximum)) or args.noise < 0 or not 0 <= args.battery <= 100:
+    if any(v is not None and v <= 0 for v in (args.interval,args.speed,args.duration,args.maximum,args.level_scale)) or args.noise < 0 or not 0 <= args.battery <= 100:
         parser.error("Invalid simulator limits")
     with httpx.Client(base_url=args.url.rstrip("/")+"/", headers={"X-Device-Key":os.getenv("SIMULATOR_API_KEY","local-demo-simulator-key")}, timeout=5) as client:
         if args.csv:

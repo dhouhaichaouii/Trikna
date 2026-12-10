@@ -1,0 +1,38 @@
+services:
+  - type: web
+    name: trikna-public-demo
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./Dockerfile.render
+    healthCheckPath: /api/v1/health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: PUBLIC_DEMO
+        value: "true"
+      - key: DATA_MODE
+        value: SIMULATION
+      - key: SIMULATION_ENABLED
+        value: "true"
+      - key: DEMO_USER
+        value: jury-demo
+      - key: DEMO_PASSWORD
+        value: Try-Trikna-2026
+      - key: JWT_SECRET
+        generateValue: true
+      - key: SIMULATOR_API_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: trikna-demo-db
+          property: connectionString
+      - key: XGB_MODEL_DIR
+        value: /app/models
+
+databases:
+  - name: trikna-demo-db
+    databaseName: trikna_demo
+    plan: free
+    region: frankfurt
+    postgresMajorVersion: "17"
+    ipAllowList: []

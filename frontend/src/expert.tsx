@@ -26,11 +26,13 @@ export const navigation = [
 export function Login() {
   const { t } = useLocale()
   const navigate = useNavigate()
+  const demo = useApi<{public_demo?: boolean}>('/health')
   const login = useMutation({ mutationFn: (data:FormData) => call<{access_token:string}>('/auth/login','POST',Object.fromEntries(data)),
     onSuccess: data => { sessionStorage.setItem('trikna-token',data.access_token); navigate('/expert',{replace:true}) } })
   return <main className="login"><BrandLink className="login-brand"/><LanguagePicker/>
     <form className="public-form" onSubmit={(e:FormEvent<HTMLFormElement>) => { e.preventDefault(); login.mutate(new FormData(e.currentTarget)) }}>
       <h1>{t('Expert area','Espace expert','مساحة الخبراء')}</h1>
+      {demo.data?.public_demo && <p>{t('Shared demo login','Compte de démonstration partagé','حساب تجريبي مشترك')} · <code>jury-demo / Try-Trikna-2026</code></p>}
       <label>{t('Username','Identifiant','اسم المستخدم')}<input name="username" autoComplete="username" required/></label>
       <label>{t('Password','Mot de passe','كلمة المرور')}<input name="password" type="password" autoComplete="current-password" required/></label>
       <button className="primary" disabled={login.isPending}>{t('Sign in','Se connecter','تسجيل الدخول')}</button>
@@ -63,7 +65,8 @@ export function ExpertLayout() {
   return <div className="expert-shell">
     <aside className="sidebar"><BrandLink className="side-logo"/>
       <span className="workspace-label">{t('WORKSPACE','ESPACE DE TRAVAIL','مساحة العمل')}</span>
-      <nav>{navigation.filter(([path]) => path !== 'simulation' || system.data?.simulation_enabled).map(([path,Icon,en,fr,ar]) =>
+      <nav>{navigation.filter(([path]) => (path !== 'simulation' || system.data?.simulation_enabled) &&
+        (path !== 'settings' || !station?.public_demo)).map(([path,Icon,en,fr,ar]) =>
         <NavLink key={path} end={!path} to={'/expert'+(path?'/'+path:'')}><Icon size={20}/><span>{t(en,fr,ar)}</span></NavLink>)}</nav>
       <Link className="signout" to="/" onClick={() => {sessionStorage.removeItem('trikna-token');client.clear()}}><LogOut size={18}/>{t('Sign out','Déconnexion','تسجيل الخروج')}</Link>
     </aside>

@@ -76,7 +76,9 @@ export function HardwarePredictionPage(props: Props) {
   const {path, query, prediction, score, risk, confirmed, confirming, label, percent} = useClassifier(props)
   const history = useApi<ScoreHistory>(path+'/history', true, polling)
   const latest = station.latest
-  const level = !station.stale && latest?.sensor_valid ? latest.water_level_filtered_cm : null
+  const level = !station.stale && latest?.sensor_valid
+    ? latest.water_level_filtered_cm ?? (station.public_demo && score != null ? prediction?.water_level_filtered_cm : null)
+    : null
   const required = prediction?.confirmation_required
   const count = required == null ? '—' : Math.min(score == null ? 0 : prediction?.confirmation_count ?? 0, required)+'/'+required
   const threshold = prediction?.classification_threshold
@@ -85,6 +87,7 @@ export function HardwarePredictionPage(props: Props) {
   const cm = (value: number | null | undefined) => value == null ? '—' : new Intl.NumberFormat(lang, {maximumFractionDigits:2}).format(value)+' cm'
   return <>
     <Card title={t('AI forecasts','Prévisions IA','توقعات الذكاء الاصطناعي')}>
+      {station.public_demo && <p>{t('XGBoost inference on simulated telemetry','Inférence XGBoost sur télémétrie simulée','استدلال XGBoost على قياسات محاكاة')}</p>}
       <State loading={query.isLoading}/>
       <dl className="details forecast-summary" aria-live="polite">
         <div><dt>{t('Anticipated risk level','Niveau de risque anticipé','مستوى الخطر المتوقع')}</dt><dd className="kpi-value"><Status risk={risk} anticipated/></dd></div>

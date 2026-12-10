@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 
 from simulator.scenarios import SCENARIOS
-from .config import SIM_ENABLED, iso
+from .config import PUBLIC_DEMO, SIM_ENABLED, iso
 from .db import Audit, Session, SimulationSession
 from .monitoring import options
 from .realtime import publish
@@ -88,6 +88,8 @@ async def control(action: Literal["start", "pause", "stop", "reset", "scenario",
     input_data = (body or Controls()).model_dump(exclude_none=True)
     scenario = input_data.pop("scenario", None)
     speed = input_data.pop("speed", None)
+    if PUBLIC_DEMO and speed not in (None, 1):
+        raise HTTPException(422, "Public demo sampling runs at real-time speed")
     if scenario and scenario not in SCENARIOS:
         raise HTTPException(422, "Unknown scenario")
     with Session.begin() as db:
