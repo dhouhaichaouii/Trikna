@@ -19,6 +19,7 @@ Developed by **QUEENS TEAM** for the **TSYP14 Technical Challenge**.
 ## Live Demo — Try TRIKNA Online
 
 The public Render URL is pending deployment. Once verified, this section will link directly to the Citizen homepage and the Expert dashboard.
+https://trikna-public-demo.onrender.com
 
 | Demo access | Value |
 | --- | --- |
