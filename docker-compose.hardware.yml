@@ -1,0 +1,34 @@
+services:
+  db:
+    environment:
+      POSTGRES_DB: trikna_hardware
+      POSTGRES_PASSWORD: ${HARDWARE_DB_PASSWORD:?Set HARDWARE_DB_PASSWORD in the hardware env file}
+  api:
+    ports: !override
+      - "0.0.0.0:${TRIKNA_API_PORT:-8000}:8000"
+    environment:
+      DATA_MODE: HARDWARE
+      SIMULATION_ENABLED: "false"
+      PREDICTION_MODE: REAL_MODEL
+      DATABASE_URL: ${HARDWARE_DATABASE_URL:?Set HARDWARE_DATABASE_URL in the hardware env file}
+      JWT_SECRET: ${HARDWARE_JWT_SECRET:?Set HARDWARE_JWT_SECRET in the hardware env file}
+      DEMO_USER: ${HARDWARE_EXPERT_USER:-expert}
+      DEMO_PASSWORD: ${HARDWARE_EXPERT_PASSWORD:?Set HARDWARE_EXPERT_PASSWORD in the hardware env file}
+      DEVICE_STATION_ID: ${HARDWARE_STATION_ID:-TRIKNA-LAB}
+      DEVICE_API_KEY: ${HARDWARE_DEVICE_KEY:?Set HARDWARE_DEVICE_KEY in the hardware env file}
+      HARDWARE_STATION_NAME: ${HARDWARE_STATION_NAME:-Station A}
+      HARDWARE_REFERENCE_DISTANCE_CM: ${HARDWARE_REFERENCE_DISTANCE_CM:-25}
+      HARDWARE_WARNING_CM: ${HARDWARE_WARNING_CM:-4}
+      HARDWARE_CRITICAL_CM: ${HARDWARE_CRITICAL_CM:-5}
+      HARDWARE_SAMPLING_SECONDS: ${HARDWARE_SAMPLING_SECONDS:-1}
+      DEVICE_KEYS_JSON: "{}"
+      MODEL_PATH: /models/trikna
+      ROUTING_URL: ${ROUTING_URL:-}
+      GEOCODING_URL: ${GEOCODING_URL:-}
+    volumes:
+      - ./ai/artifacts:/models/trikna:ro
+  simulator:
+    profiles: ["simulation-only"]
+    environment:
+      DATA_MODE: HARDWARE
+      SIMULATION_ENABLED: "false"

@@ -1,0 +1,14 @@
+.deps
+.pdfdeps
+.env.hardware
+.env.hardware-test
+gateway/.env
+.reference
+.venv
+.venv-gateway
+.test-tmp*
+**/__pycache__
+**/node_modules
+**/dist
+*.db*
+.env

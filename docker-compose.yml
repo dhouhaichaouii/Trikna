@@ -1,0 +1,55 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: trikna
+      POSTGRES_USER: trikna
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-trikna-demo-db}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U trikna -d trikna"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: ${COMPOSE_DATABASE_URL:-postgresql+psycopg://trikna:trikna-demo-db@db:5432/trikna}
+    ports:
+      - "127.0.0.1:${TRIKNA_API_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  simulator:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    command: ["python", "-m", "simulator.main"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      SIMULATOR_API_URL: http://api:8000/api/v1/
+    depends_on:
+      api:
+        condition: service_healthy
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${TRIKNA_FRONTEND_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+volumes:
+  postgres:

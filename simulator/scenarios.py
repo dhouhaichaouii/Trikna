@@ -1,0 +1,16 @@
+SCENARIOS = {
+    "normal": "Normal stable water level",
+    "slow_rise": "Slowly rising water",
+    "rapid_flood": "Rapid flooding",
+    "critical": "Critical flooding",
+    "recession": "Water recession",
+    "sensor_disconnected": "Sensor disconnected",
+    "frozen": "Frozen sensor readings",
+    "invalid": "Noisy or invalid measurements",
+    "lora_loss": "LoRa communication loss",
+    "lora_restored": "Communication restored",
+    "low_battery": "Low battery",
+    "power_loss": "External power interruption",
+    "restart": "Firmware restart",
+    "prediction_unavailable": "Prediction service unavailable",
+}

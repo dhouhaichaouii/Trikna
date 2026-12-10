@@ -1,0 +1,4 @@
+timestamp,water_level_cm,message_id
+2026-12-09T08:00:00Z,5.8,csv-lab-001
+2026-12-09T08:00:02Z,5.9,csv-lab-002
+2026-12-09T08:00:04Z,6.1,csv-lab-003
