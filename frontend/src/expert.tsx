@@ -3,6 +3,7 @@ import { Activity, Bell, BrainCircuit, CloudRain, FileText, FlaskConical, HeartP
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { AiRiskSummary } from './ai-prediction'
+import { BrandLink } from './brand'
 import { call, formatTime, getToken, optional, useApi, useStream } from './api'
 import { Card, LoraModuleStatus, State, Status, Timestamp } from './components'
 import { alertLabels, LanguagePicker, useLocale } from './i18n'
@@ -27,7 +28,7 @@ export function Login() {
   const navigate = useNavigate()
   const login = useMutation({ mutationFn: (data:FormData) => call<{access_token:string}>('/auth/login','POST',Object.fromEntries(data)),
     onSuccess: data => { sessionStorage.setItem('trikna-token',data.access_token); navigate('/expert',{replace:true}) } })
-  return <main className="login"><Link to="/"><img src="/logo-expert.png" alt="TRIKNA"/></Link><LanguagePicker/>
+  return <main className="login"><BrandLink className="login-brand"/><LanguagePicker/>
     <form className="public-form" onSubmit={(e:FormEvent<HTMLFormElement>) => { e.preventDefault(); login.mutate(new FormData(e.currentTarget)) }}>
       <h1>{t('Expert area','Espace expert','مساحة الخبراء')}</h1>
       <label>{t('Username','Identifiant','اسم المستخدم')}<input name="username" autoComplete="username" required/></label>
@@ -60,7 +61,7 @@ export function ExpertLayout() {
   const station = stations.find(s => s.id===sid) || stations[0]
   const page = navigation.find(([path]) => location.pathname === '/expert' + (path ? '/'+path : '')) || navigation[0]
   return <div className="expert-shell">
-    <aside className="sidebar"><Link className="side-logo" to="/"><img src="/logo-expert.png" alt="TRIKNA"/></Link>
+    <aside className="sidebar"><BrandLink className="side-logo"/>
       <span className="workspace-label">{t('WORKSPACE','ESPACE DE TRAVAIL','مساحة العمل')}</span>
       <nav>{navigation.filter(([path]) => path !== 'simulation' || system.data?.simulation_enabled).map(([path,Icon,en,fr,ar]) =>
         <NavLink key={path} end={!path} to={'/expert'+(path?'/'+path:'')}><Icon size={20}/><span>{t(en,fr,ar)}</span></NavLink>)}</nav>

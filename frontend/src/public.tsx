@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useOutletContext } from 'react-router-dom'
 import { MapPin, Upload } from 'lucide-react'
 import { useMutation } from '@tanstack/react-query'
 import { call, useApi, useStream } from './api'
+import { BrandLink } from './brand'
 import { Card, State, Status, Timestamp } from './components'
 import { LanguagePicker, useLocale } from './i18n'
 import type { Station } from './types'
@@ -16,7 +17,7 @@ export const categories = {
 export function PublicLayout() {
   const { t } = useLocale()
   const connected = useStream(false)
-  return <><header className="public-nav"><Link to="/" aria-label="TRIKNA"><img src="/logo-public.png" alt="TRIKNA"/></Link><nav>
+  return <><header className="public-nav"><BrandLink className="public-brand"/><nav>
     <NavLink end to="/">{t('Home','Accueil','الرئيسية')}</NavLink>
     <NavLink to="/report">{t('Report danger','Signaler','الإبلاغ')}</NavLink>
     <NavLink to="/expert">{t('Expert area','Espace expert','مساحة الخبراء')}</NavLink>

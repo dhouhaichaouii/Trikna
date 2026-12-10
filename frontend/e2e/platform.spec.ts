@@ -1,5 +1,35 @@
 import { test, expect } from '@playwright/test'
 
+test('official icon loads in citizen, login and expert layouts at all viewport sizes', async ({page, request}) => {
+  await page.goto('/')
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href','/trikna-icon.png')
+  const icon = await request.get('/trikna-icon.png')
+  expect(icon.ok()).toBeTruthy()
+  expect(icon.headers()['content-type']).toContain('image/png')
+
+  for (const [path, brand] of [['/', '.public-brand'], ['/expert/login', '.login-brand'], ['/expert', '.side-logo']]) {
+    await page.goto(path)
+    if (path === '/expert') {
+      await page.getByLabel('Identifiant').fill('expert')
+      await page.getByLabel('Mot de passe').fill('trikna-demo')
+      await page.getByRole('button',{name:'Se connecter'}).click()
+    }
+    const link = page.locator(brand)
+    const image = link.locator('img')
+    await expect(link).toHaveAccessibleName('TRIKNA')
+    await expect(image).toHaveJSProperty('naturalWidth',1254)
+    await expect(image).toHaveJSProperty('naturalHeight',1254)
+    for (const width of [1440, 768, 390]) {
+      await page.setViewportSize({width,height:900})
+      await expect(image).toBeVisible()
+      const box = await image.boundingBox()
+      expect(box?.width).toBeGreaterThan(0)
+      expect(box?.height).toBe(box?.width)
+      expect(box!.x + box!.width).toBeLessThanOrEqual(width)
+    }
+  }
+})
+
 test('citizen home, report and mobile RTL',async({page})=>{
   const itineraryRequests: string[] = []
   page.on('request', request => {

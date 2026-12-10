@@ -34,7 +34,9 @@ textarea { min-height:130px; resize:vertical }
 .languages button { border-radius:20px; min-width:36px; padding:5px 8px; color:var(--muted); font-size:.89rem }
 .languages button[aria-pressed=true] { background:#ddecf6; color:#0772ac }
 .public-nav { display:flex; align-items:center; padding:12px max(14px,2vw); gap:30px; min-height:70px; background:#f8fbfc; border-bottom:1px solid var(--border) }
-.public-nav img { width:68px; display:block }
+.brand-link { display:inline-flex; align-items:center; gap:8px; font-weight:750; flex-shrink:0 }
+.brand-link img { display:block; width:var(--brand-icon-size); height:auto; flex-shrink:0 }
+.public-brand { --brand-icon-size:42px; color:var(--navy); font-size:1.1rem }
 .public-nav nav { display:flex; align-items:center; gap:5px; flex:1; flex-wrap:wrap }
 .public-nav nav a { padding:10px 14px; border-radius:17px; color:#4d6176; white-space:nowrap }
 .public-nav nav a.active { color:#0872a9; background:#deedf5 }
@@ -55,14 +57,13 @@ textarea { min-height:130px; resize:vertical }
 .categories button { padding:13px 6px; border:1px solid var(--border); border-radius:20px; font-weight:560 }
 .categories button[aria-pressed=true] { border-color:#1688ca; color:#076fa7; background:#e0eef6 }
 .login { min-height:100vh; background:linear-gradient(120deg,#101f2f,#115681); display:grid; align-content:center; justify-items:center; gap:18px; padding:20px }
-.login img { width:210px; border-radius:8px }
+.login-brand { --brand-icon-size:clamp(74px,12vw,108px); color:#eff8ff; font-size:clamp(1.5rem,4vw,2rem) }
 .login .public-form { width:min(100%,420px) }
 .login .languages button { color:#e7f4ff }
 .login .languages button[aria-pressed=true] { color:#076fa7 }
 .expert-shell { min-height:100vh; display:grid; grid-template-columns:clamp(205px,16vw,290px) minmax(0,1fr) }
 .sidebar { background:var(--navy); color:#ccd7e1; display:flex; flex-direction:column; padding:24px 17px; position:sticky; top:0; height:100dvh; overflow:auto }
-.side-logo { text-align:center; padding:5px 4px 37px }
-.side-logo img { width:230px; display:inline-block }
+.side-logo { --brand-icon-size:54px; justify-content:center; padding:5px 4px 30px; font-size:1.4rem }
 .workspace-label { color:#a3b3c1; font-size:.72rem; letter-spacing:.13em; margin:13px 12px }
 .sidebar nav { display:grid; gap:5px }
 .sidebar nav a,.signout { display:flex; align-items:center; gap:11px; padding:11px 12px; border-radius:7px; position:relative }
@@ -147,8 +148,8 @@ th { background:#f1f6fa }
   .hero-copy h1 { margin:12px 0 }
   .expert-shell { display:block }
   .sidebar { position:static; height:auto; padding:9px 12px; display:grid; grid-template-columns:1fr auto; align-items:center }
-  .side-logo { padding:0; text-align:start }
-  .side-logo img { width:114px }
+  .side-logo { --brand-icon-size:36px; justify-content:flex-start; padding:0; font-size:1.08rem }
+  .public-brand { --brand-icon-size:36px }
   .workspace-label { display:none }
   .sidebar nav { grid-row:2; grid-column:1/-1; display:flex; width:100%; overflow:auto; padding-top:6px }
   .sidebar nav a { flex:none; padding:7px 9px; gap:6px; font-size:.88rem }
