@@ -5,7 +5,7 @@ L'équipe IoT prend en charge le montage, la calibration et la programmation des
 | Scénario | Résultat attendu dans TRIKNA |
 | --- | --- |
 | Vérification réseau | Depuis le réseau de la station, `GET /api/v1/health` répond en mode `HARDWARE`. `GET /api/v1/time` fournit l'heure UTC du serveur même si le réseau local est privé d'Internet. |
-| État initial | Le tableau de bord expert affiche une station logique et une télémétrie vide. La station laboratoire est absente de la carte publique. |
+| État initial | Le tableau de bord expert affiche une station logique et une télémétrie vide. La station laboratoire est absente de la liste des stations publiques. |
 | Mesure Wi-Fi directe | La mesure apparaît dans l'historique, avec le timestamp d'acquisition, le trajet Wi-Fi direct et l'état de la commande LED si transmis. |
 | Défaut de capteur | Une trame fraîche avec `sensor_valid: false` et un code de défaut préserve le trajet actif. Le risque peut devenir inconnu. |
 | Relais LoRa | Une nouvelle mesure relayée affiche le trajet via Station B et les métriques radio disponibles. Une acquisition reçue par les deux chemins est stockée une seule fois. |

@@ -4,7 +4,7 @@ For the physical demonstration, follow the [hardware startup guide](hardware-sta
 
 ## Separate simulation demonstration
 
-1. Start the simulation stack, open the public flood map and select a simulated crossing. Show the acquisition time and observed status. Use the schematic layer to demonstrate offline viewing.
+1. Start the simulation stack and open the citizen homepage. Show the simulated crossings, their last acquisition time and their observed status.
 2. Submit a road or ford report. Record its identifier. Open Espace expert and sign in as `expert` with password `trikna-demo`. Review the citizen report on Alerts and Events.
 3. Show the six overview KPIs and the laboratory crossing **TRIKNA-001**. Open the Simulation Lab, select **Critical flooding**, and start. Confirm local LED/buzzer and the corresponding expert alert. Acknowledge it and observe that it remains active until valid readings establish recovery.
 4. Disconnect LoRa in Simulation Lab. Set water level above the demo critical threshold, then show the local warning and growing queue. After the configured stale timeout, the expert station becomes offline with unknown observed risk. Restore LoRa, then check history for the buffered original records.

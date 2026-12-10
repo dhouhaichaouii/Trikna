@@ -1,10 +1,6 @@
 import { test, expect } from '@playwright/test'
 
-test.beforeEach(async ({page}) => {
-  await page.route('https://tile.openstreetmap.org/**', route => route.abort())
-})
-
-test('citizen flood map, report and mobile RTL',async({page})=>{
+test('citizen home, report and mobile RTL',async({page})=>{
   const itineraryRequests: string[] = []
   page.on('request', request => {
     if (new URL(request.url()).pathname.startsWith('/api/v1/routes/')) itineraryRequests.push(request.url())
@@ -14,10 +10,10 @@ test('citizen flood map, report and mobile RTL',async({page})=>{
   await expect(page.getByText('Passage simulé',{exact:true}).first()).toBeVisible()
   await expect(page.getByRole('button',{name:'Vérifier mon trajet'})).toHaveCount(0)
   await page.screenshot({path:'test-results/public-desktop.png',fullPage:true})
-  await page.getByRole('link',{name:'Carte des crues'}).last().click()
-  await expect(page.getByRole('heading',{name:'Carte des crues'})).toBeVisible()
-  await expect(page.locator('.leaflet-interactive.leaflet-marker-icon, .leaflet-overlay-pane circle, .leaflet-overlay-pane path').nth(1)).toBeVisible()
-  await page.getByRole('link',{name:'Signaler'}).click()
+  await expect(page.locator('a[href="/map"]')).toHaveCount(0)
+  await page.goto('/map')
+  await expect(page).toHaveURL(/\/$/)
+  await page.getByRole('link',{name:'Signaler',exact:true}).click()
   await page.getByLabel('Lieu',{exact:true}).fill('C35 Mornag')
   await page.getByLabel('Description',{exact:true}).fill('Water visible on the road shoulder.')
   await page.screenshot({path:'test-results/report-desktop.png',fullPage:true})
@@ -37,6 +33,10 @@ test('expert navigation and live WebSocket update',async({page,request})=>{
   await page.getByLabel('Mot de passe').fill('trikna-demo')
   await page.getByRole('button',{name:'Se connecter'}).click()
   await expect(page.getByRole('heading',{name:'Vue d’ensemble'})).toBeVisible()
+  await expect(page.locator('a[href="/expert/map"]')).toHaveCount(0)
+  await expect(page.getByRole('heading',{name:'Carte des crues'})).toHaveCount(0)
+  await page.goto('/expert/map')
+  await expect(page).toHaveURL(/\/expert\/?$/)
   await expect(page.getByText('En direct',{exact:false}).first()).toBeVisible()
   await expect(page.getByText('Sites surveillés')).toBeVisible()
   await page.screenshot({path:'test-results/expert-desktop.png',fullPage:true})
@@ -51,6 +51,10 @@ test('expert navigation and live WebSocket update',async({page,request})=>{
     }})
     expect(response.ok()).toBeTruthy()
     await expect(page.locator('.kpi-value').filter({hasText:'26.4'})).toBeVisible()
+    const waterCard = page.locator('section.card').filter({has:page.getByRole('heading',{name:'Suivi du niveau d’eau'})})
+    const alertsCard = page.locator('section.card').filter({has:page.getByRole('heading',{name:'Alertes et événements récents'})})
+    await expect(waterCard.locator('.recharts-responsive-container')).toHaveCSS('height','375px')
+    expect((await waterCard.boundingBox())?.width).toBe((await alertsCard.boundingBox())?.width)
     await page.getByRole('link',{name:'Suivi en direct'}).click()
     await expect(page.getByRole('heading',{name:'Niveau en direct'})).toBeVisible()
     await page.getByRole('link',{name:'Prévisions IA'}).click()
@@ -59,7 +63,6 @@ test('expert navigation and live WebSocket update',async({page,request})=>{
     await page.getByRole('link',{name:'Laboratoire de simulation'}).click()
     await expect(page.getByRole('heading',{name:'Station ESP32 virtuelle'})).toBeVisible()
     const expertPages = [
-      ['Carte des crues','État des passages'],
       ['Alertes et événements','Signalements citoyens'],
       ['État des appareils','Historique de maintenance'],
       ['Données historiques','Télémétrie enregistrée'],

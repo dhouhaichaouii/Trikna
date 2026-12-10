@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 StationId = Annotated[str, Field(pattern=r"^[A-Z0-9][A-Z0-9_-]{2,39}$")]
 CommunicationMode = Literal["WIFI_DIRECT", "LORA_RELAY"]
@@ -32,6 +32,7 @@ class Telemetry(BaseModel):
     mains_available: bool | None = None
     power_source: Literal["EXTERNAL", "BATTERY", "UNKNOWN"] = "UNKNOWN"
     lora_connected: bool | None = None
+    lora_module_detected: StrictBool | None = None
     communication_mode: CommunicationMode | None = None
     rssi_dbm: float | None = Field(None, ge=-160, le=0)
     snr_db: float | None = Field(None, ge=-40, le=40)

@@ -34,6 +34,7 @@ Les champs requis sont `station_id`, `source`, `message_id`, `timestamp`, `senso
 | Champ | Règle |
 |---|---|
 | `communication_mode` | `WIFI_DIRECT` pour le Wi-Fi direct ou `LORA_RELAY` pour un relais par Station B. L'omission et `null` restent acceptés. |
+| `lora_module_detected` | Booléen JSON facultatif et nullable. Envoyer `true` si Station A a détecté son SX1278, `false` si le contrôle a échoué, ou omettre le champ / envoyer `null` si le résultat est inconnu. En relais, transmettre le résultat de Station A. |
 | `rssi_dbm`, `snr_db` | Facultatifs. Envoyer uniquement les valeurs mesurées, respectivement en dBm et en dB. |
 | `radio_received_at`, `gateway_received_at` | Horodatages facultatifs avec fuseau. L'heure de réception radio doit être égale ou postérieure à celle de la mesure. |
 | `timestamp_origin` | `DEVICE_UTC` si l'heure vient de l'appareil ou `RECEIVER_ESTIMATED` si elle a été estimée par le récepteur. |
@@ -43,6 +44,8 @@ Le relais conserve le même `station_id`, `message_id` et `timestamp` pour une a
 ## État affiché
 
 Les snapshots expert exposent `communication_state`. Cet état vaut `WIFI_DIRECT` ou `LORA_RELAY` selon la dernière acquisition fraîche, `UNKNOWN` si le trajet manque, ou `DISCONNECTED` si aucune acquisition n'est disponible ou si la dernière date d'au moins **10 secondes**. Un capteur en défaut peut continuer à communiquer. Les deux derniers états sont calculés par FastAPI et sont rejetés en entrée comme valeurs de `communication_mode`.
+
+Les snapshots expert exposent également `lora_module_detected` au premier niveau. Il reprend le résultat déclaré par la dernière acquisition fraîche, avec `null` si le champ manque ou si l’acquisition est périmée. L’historique conserve la déclaration d’origine. Le résultat du contrôle du SX1278 est indépendant du trajet `communication_mode` et de l’état de liaison `lora_connected`.
 
 Pour le profil `TRIKNA-LAB`, la référence calibrée est de **12 cm** et le niveau maximal mesurable de **10 cm**. En lecture matérielle, `water_level_cm` reste le niveau brut enregistré. FastAPI calcule `water_level_filled_cm`, `water_level_filtered_cm`, `is_imputed` et `rise_rate_cm_per_min` à partir de l'historique. Ces champs dérivés sont disponibles en lecture et en CSV sans modifier le schéma d'ingestion.
 

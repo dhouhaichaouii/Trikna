@@ -74,6 +74,41 @@ def test_direct_wifi_telemetry_without_optional_instruments(hardware):
     assert "communication_loss" not in {alert["type"] for alert in station["alerts"]}
 
 
+def test_station_a_lora_module_detection_is_fresh_and_independent_of_transport(hardware, monkeypatch):
+    client, expert = hardware
+    base = f"{API}/stations/{SID}"
+    acquired = now()
+    clock = acquired
+    monkeypatch.setattr(monitoring, "now", lambda: clock)
+
+    def health():
+        return client.get(base + "/health", headers=expert).json()
+
+    assert health()["lora_module_detected"] is None
+    for offset, value in enumerate((True, False, None, True)):
+        stamp = acquired + timedelta(seconds=offset)
+        clock = stamp
+        response = client.post(API + "/telemetry", headers=KEY, json=message(
+            f"lora-module-{offset}", 2, timestamp=iso(stamp), communication_mode="WIFI_DIRECT",
+            lora_connected=False, lora_module_detected=value))
+        assert response.status_code == 200
+        snapshot = health()
+        assert snapshot["lora_module_detected"] is value
+        assert snapshot["communication_state"] == "WIFI_DIRECT"
+
+    clock += timedelta(seconds=10)
+    assert health()["lora_module_detected"] is None
+    latest = client.get(base + "/history?limit=1", headers=expert).json()["items"][0]
+    assert latest["lora_module_detected"] is True
+
+    legacy = message("legacy-lora-module", 2, timestamp=iso(clock), communication_mode="LORA_RELAY")
+    assert client.post(API + "/telemetry", headers=KEY, json=legacy).status_code == 200
+    assert health()["lora_module_detected"] is None
+    assert health()["communication_state"] == "LORA_RELAY"
+    invalid = {**legacy, "message_id": "invalid-module-status", "lora_module_detected": "true"}
+    assert client.post(API + "/telemetry", headers=KEY, json=invalid).status_code == 422
+
+
 def test_hardware_rate_uses_acquisition_history_across_read_endpoints(hardware, monkeypatch):
     client, expert = hardware
     start = now().replace(microsecond=0) - timedelta(seconds=25)

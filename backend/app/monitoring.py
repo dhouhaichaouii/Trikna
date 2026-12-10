@@ -140,11 +140,12 @@ def snapshot(db, row, public=False):
         result["latest"] = ({k: p[k] for k in ("water_level_cm", "rainfall_mm", "timestamp", "sensor_valid")} if p else None)
         result["warnings"] = [a.data["description"] for a in active if a.kind in {"communication_loss", "warning_threshold", "critical_threshold", "rising_water"}]
     else:
-        result.update(latest=p, settings=settings, alerts=[alert_dict(a) for a in active])
+        result.update(latest=p, settings=settings, alerts=[alert_dict(a) for a in active],
+                      lora_module_detected=p.get("lora_module_detected") if not old else None)
     return result
 
 
-def condition(db, station_id, kind, active, timestamp, events, instant=False):
+def condition(db, station_id, kind, active, timestamp, events, instant=False, details=None):
     key = f"{station_id}/{kind}"
     row = db.scalar(select(Alert).where(Alert.active_key == key))
     if row and not active:
@@ -154,7 +155,8 @@ def condition(db, station_id, kind, active, timestamp, events, instant=False):
     if active and not row:
         severity, description = KINDS[kind]
         row = Alert(station_id=station_id, timestamp=timestamp, kind=kind, active_key=None if instant else key,
-                    data={"severity": severity, "description": description, "resolved_at": timestamp if instant else None})
+                    data={"severity": severity, "description": description,
+                          "resolved_at": timestamp if instant else None, **(details or {})})
         db.add(row)
         db.flush()
         events.append(("alert.created", alert_dict(row)))

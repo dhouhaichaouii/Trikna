@@ -24,6 +24,7 @@ services:
       DEVICE_KEYS_JSON: "{}"
       MODEL_PATH: /models/trikna
       XGB_MODEL_DIR: /models/nexus
+      ACTUATOR_COMMAND_VALIDITY_MS: ${ACTUATOR_COMMAND_VALIDITY_MS:-5000}
     volumes:
       - ./ai/artifacts:/models/trikna:ro
       - ./models:/models/nexus:ro

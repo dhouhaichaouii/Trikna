@@ -150,7 +150,18 @@ def ingest_messages(messages, key):
 async def telemetry(body: Telemetry, x_device_key: str = Header("")):
     result, events = await asyncio.to_thread(ingest_messages, [body], x_device_key)
     publish(events)
+    if body.source == "HARDWARE" and body.station_id == xgb_prediction.ACTUATOR_STATION and xgb_prediction.model_directory():
+        command = None
+        if result[0]["live"]:
+            command = await asyncio.to_thread(telemetry_command, body)
+        result[0]["actuator_command"] = command
     return result[0]
+
+
+def telemetry_command(body):
+    # Ingestion has already committed. Read the worker decision without running inference here.
+    with Session() as db:
+        return xgb_prediction.current_prediction(db, body.station_id, command_for=iso(body.timestamp))["actuator_command"]
 
 
 @router.post("/telemetry/batch", tags=["Ingestion"])

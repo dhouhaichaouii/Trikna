@@ -1,10 +1,10 @@
 import { lazy, useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { Activity, ArrowUpRight, Bell, BrainCircuit, CloudRain, FileText, FlaskConical, HeartPulse, History as HistoryIcon, LayoutDashboard, LogOut, Map, MapPin, Radio, Settings2, ShieldAlert, Waves } from 'lucide-react'
+import { Activity, Bell, BrainCircuit, CloudRain, FileText, FlaskConical, HeartPulse, History as HistoryIcon, LayoutDashboard, LogOut, MapPin, Radio, Settings2, ShieldAlert, Waves } from 'lucide-react'
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { AiRiskSummary } from './ai-prediction'
 import { call, formatTime, getToken, optional, useApi, useStream } from './api'
-import { Card, RiskMap, State, Status, Timestamp } from './components'
+import { Card, LoraModuleStatus, State, Status, Timestamp } from './components'
 import { alertLabels, LanguagePicker, useLocale } from './i18n'
 import type { Alert, History, Overview, Station } from './types'
 
@@ -13,7 +13,6 @@ const Chart = lazy(() => import('./chart'))
 export const navigation = [
   ['',LayoutDashboard,'Overview','Vue d’ensemble','نظرة عامة'],
   ['live',Activity,'Live Monitoring','Suivi en direct','المراقبة المباشرة'],
-  ['map',Map,'Flood Risk Map','Carte des crues','خريطة المخاطر'],
   ['predictions',BrainCircuit,'AI Predictions','Prévisions IA','توقعات الذكاء الاصطناعي'],
   ['alerts',Bell,'Alerts and Events','Alertes et événements','التنبيهات والأحداث'],
   ['devices',Radio,'Device Health','État des appareils','حالة الأجهزة'],
@@ -102,6 +101,7 @@ export function AlertRows({ alerts, action }: { alerts: Alert[]; action?: (a:Ale
   return <>{alerts.length ? alerts.map(a => <div key={a.id} className={'list-row alert-row'+(a.type === 'predicted_flood' ? ' anticipated-alert' : '')}>
     <div>
       {a.type === 'predicted_flood' && <span className="ai-alert-label">{t('Anticipatory AI alert','Alerte anticipée IA','إنذار استباقي بالذكاء الاصطناعي')}</span>}
+      {a.type === 'predicted_flood' && <small>{t('Anticipated risk at opening','Risque anticipé à l’ouverture','الخطر المتوقع عند بدء الإنذار')} <Status risk={a.predicted_risk_level ?? 'UNKNOWN'} anticipated/></small>}
       {a.type === 'critical_threshold' && <span className="observed-alert-label">{t('Observed critical alert','Alerte critique observée','إنذار حرج مرصود')}</span>}
       <strong>{alertLabels[a.type] ? t(...alertLabels[a.type]) : a.description}</strong><small>{a.station_id} · {formatTime(a.timestamp)}</small>{a.resolved_at&&<small>{t('Resolved','Résolue','محلول')} · {formatTime(a.resolved_at)}</small>}</div>
     <div><Status risk={a.severity}/><small>{a.active ? t('Active','Active','نشط') : t('Resolved','Résolue','محلول')} · {a.acknowledged_by ? t('Acknowledged','Acquittée','تم الإقرار') : t('Unacknowledged','Non acquittée','لم يتم الإقرار')}</small></div>
@@ -151,16 +151,14 @@ export function OverviewPage() {
       <CommunicationDetails station={s}/>
     </Card>}
     {hardware && !r && <State empty/>}
-    <div className="overview-grid"><Card title={t('Water level monitoring','Suivi du niveau d’eau','مراقبة مستوى المياه')} detail={s?.name+' · '+s?.id}
+    <Card title={t('Water level monitoring','Suivi du niveau d’eau','مراقبة مستوى المياه')} detail={s?.name+' · '+s?.id}
       action={<div className="segmented">{Object.keys(ranges).map(v => <button key={v} aria-pressed={range===v} onClick={()=>setRange(v)}>{v}</button>)}</div>}>
       <div className="chart-summary"><strong>{level} <small>{unit}</small></strong><span>{s?.stale ? t('Stale','Périmée','قديم') : imputed ? t('Imputed value','Valeur imputée','قيمة مُقدّرة') : optional(r?.rise_rate_cm_per_min,' cm/min')}</span><Timestamp value={s?.last_update}/></div>
       <State loading={history.isLoading} error={history.error}/>
       {history.data && history.data.total > history.data.items.length &&
         <small>{t('Showing the latest 4,000 acquisitions in this period.','Affichage des 4 000 dernières acquisitions de cette période.','عرض آخر ٤٠٠٠ قراءة في هذه الفترة.')}</small>}
-      {history.data && <Chart rows={history.data.items} metric={hardware ? 'water_level_filtered_cm' : 'water_level_cm'} settings={s?.settings} meters={meters}/>}
-    </Card><Card title={t('Flood risk map','Carte des crues','خريطة مخاطر الفيضانات')} detail={t('Monitoring network across Tunisia','Réseau de surveillance en Tunisie','شبكة المراقبة في تونس')} action={<Link to="/expert/map" aria-label="Map"><ArrowUpRight size={19}/></Link>} className="map-card">
-      {hardware && !o.stations.some(site => site.latitude != null && site.longitude != null) ? <State empty/> : <RiskMap stations={o.stations}/>}
-    </Card></div>
+      {history.data && <Chart rows={history.data.items} metric={hardware ? 'water_level_filtered_cm' : 'water_level_cm'} settings={s?.settings} meters={meters} height={375}/>}
+    </Card>
     <Card title={t('Recent alerts and events','Alertes et événements récents','التنبيهات والأحداث الأخيرة')}><AlertRows alerts={o.recent_alerts}/></Card>
   </>
 }
@@ -195,22 +193,23 @@ function CommunicationDetails({ station }: {station:Station}) {
   </dl>
 }
 
-export function TelemetryValues({ s, meters }: {s:Station;meters:boolean}) {
+export function TelemetryValues({ s, meters, live = false, loraUnavailable = false }: {
+  s: Station; meters: boolean; live?: boolean; loraUnavailable?: boolean
+}) {
   const { t } = useLocale()
   const r = s.latest
   const hardware = s.source === 'HARDWARE'
   const rate = hardware && s.stale ? null : r?.rise_rate_cm_per_min
   const trend = useWaterTrend(rate)
-  const hardwareData: [string, ReactNode][] = [
+  const deviceData: [string, ReactNode][] = [
     ['ESP32',s.health],
     ['HC-SR04',r ? (r.sensor_valid ? t('Valid','Valide','صالح') : r.fault_code || t('Invalid','Invalide','غير صالح')) : '—'],
+  ]
+  const hardwareData: [string, ReactNode][] = [
     [t('Ultrasonic distance','Distance ultrasonique','مسافة الموجات فوق الصوتية'),optional(r?.distance_cm,' cm')],
     [t('Filtered water level','Niveau d’eau filtré','مستوى المياه المصفّى'),r?.water_level_filtered_cm == null ? '—' : <>
       {water(r.water_level_filtered_cm,meters)} {meters?'m':'cm'}
       {r.is_imputed && <small> · {t('Imputed value','Valeur imputée','قيمة مُقدّرة')}</small>}</>],
-    [t('Red LED command','Commande LED rouge','أمر المصباح الأحمر'),r?.red_led_active == null ? '—' : r.red_led_active ? t('On','Activée','مفعّل') : t('Off','Désactivée','متوقف')],
-    [t('Buzzer command','Commande du buzzer','أمر الجرس'),r?.local_alert_active == null ? '—' : <>{r.local_alert_active ? t('On','Activée','مفعّل') : t('Off','Désactivée','متوقف')}
-      <br/><small>{t('Reported command · no physical feedback','Commande déclarée · sans retour physique','أمر مُبلّغ عنه · دون تحقق فعلي')}</small></>],
     [t('Measurement received by API','Mesure reçue par l’API','استلام القياس'),formatTime(r?.received_at)]
   ]
   const data = [
@@ -219,7 +218,7 @@ export function TelemetryValues({ s, meters }: {s:Station;meters:boolean}) {
       ? '—' : hardware ? optional(rate,' cm/min')+' · '+trend : optional(rate,' cm/min')],
     ...(!hardware ? [[t('Flow','Débit','التدفق'),optional(r?.flow_rate_l_min,' L/min')]] : []),
     ...(!hardware ? [[t('Rainfall','Pluie','الأمطار'),optional(r?.rainfall_mm,' mm')]] : []),
-    [t('Sensor validity','Validité du capteur','صلاحية المستشعر'),r ? (r.sensor_valid ? t('Valid','Valide','صالح') : t('Invalid','Invalide','غير صالح')):'—'],
+    ...(!hardware ? [[t('Sensor validity','Validité du capteur','صلاحية المستشعر'),r ? (r.sensor_valid ? t('Valid','Valide','صالح') : t('Invalid','Invalide','غير صالح')):'—']] : []),
     ...(!hardware ? [[t('Battery','Batterie','البطارية'),optional(r?.battery_percent,' %')+' / '+optional(r?.battery_voltage_v,' V')]] : []),
     ...(!hardware || r?.mains_available != null ? [[t('Supply','Alimentation','التغذية'),optional(r?.power_source)]] : []),
     ...(!hardware ? [
@@ -228,12 +227,18 @@ export function TelemetryValues({ s, meters }: {s:Station;meters:boolean}) {
       [t('Heartbeat','Dernier signal','آخر نبضة'),formatTime(s.last_update)],
     ] : []),
     [t('Local warning','Alerte locale','التحذير المحلي'),optional(r?.local_alert_state)],
-    [t('Firmware','Firmware','البرنامج الثابت'),optional(r?.firmware_version)],
     ...(hardware ? hardwareData : [])
   ]
   return <><div className="list-row"><span>{hardware && <span>{t('Observed risk','Risque observé','الخطر المرصود')}</span>} <Status risk={s.risk}/></span><strong>{s.health}</strong>{s.stale&&<span className="warning-text">{t('Stale observation','Observation périmée','قياس قديم')}</span>}</div>
     {hardware && <CommunicationDetails station={s}/>}
-    <dl className="details">{data.map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl></>
+    {hardware && <dl className="details">
+      {deviceData.map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}
+      {s.id === 'TRIKNA-LAB' && <div>
+        <dt>{live ? t('LoRa module (SX1278)','Module LoRa (SX1278)','وحدة LoRa ‏(SX1278)') : t('LoRa module','Module LoRa','وحدة LoRa')}</dt>
+        <dd><LoraModuleStatus station={loraUnavailable ? undefined : s}/></dd>
+      </div>}
+    </dl>}
+    <dl className={hardware ? 'details station-measurements' : 'details'}>{data.map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl></>
 }
 
 export function LivePage() {
@@ -241,17 +246,9 @@ export function LivePage() {
   const {station,meters,connected} = useExpert()
   const history = useChartHistory(station?.id)
   if (!station) return null
-  return <><Card title={station.name} detail={station.id}><TelemetryValues s={station} meters={meters}/></Card>
+  return <><Card title={station.name} detail={station.id}><TelemetryValues s={station} meters={meters} live/></Card>
     {station.source === 'HARDWARE' && <AiRiskSummary station={station} polling={connected ? undefined : stationPollingMs}/>}
     {!connected && <p className="state">{t('Live connection unavailable. Retrying…','Connexion directe indisponible. Nouvelle tentative…','الاتصال المباشر غير متاح. جارٍ إعادة المحاولة…')}</p>}
     <Card title={t('Live water level','Niveau en direct','مستوى المياه المباشر')}><State loading={history.isLoading} error={history.error}/>{history.data&&<Chart rows={history.data.items} metric={station.source === 'HARDWARE' ? 'water_level_filtered_cm' : 'water_level_cm'} settings={station.settings} meters={meters}/>}</Card>
     {station.source !== 'HARDWARE' && <Card title={t('Water flow','Débit','تدفق المياه')}>{history.data&&<Chart rows={history.data.items} metric="flow_rate_l_min"/>}</Card>}</>
-}
-
-export function MapPage() {
-  const {t} = useLocale()
-  const {stations} = useExpert()
-  return <Card title={t('Crossing conditions','État des passages','حالة المعابر')} className="map-card">
-    {stations.some(s=>s.latitude != null && s.longitude != null) ? <RiskMap stations={stations} full/> : <State empty/>}
-  </Card>
 }

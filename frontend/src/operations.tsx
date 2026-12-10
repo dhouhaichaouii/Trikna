@@ -117,7 +117,7 @@ export function DevicesPage() {
   const health = useApi<Station>('/stations/'+station?.id+'/health',!!station,connected ? undefined : stationPollingMs)
   const s = health.data
   return <><State loading={health.isLoading} error={health.error}/>
-    {s&&<><Card title={s.name}><TelemetryValues s={s} meters={meters}/></Card>
+    {s&&<><Card title={s.name}><TelemetryValues s={s} meters={meters} loraUnavailable={health.isError}/></Card>
     <Card title={t('Fault and restart history','Historique des pannes et redémarrages','سجل الأعطال وإعادة التشغيل')}>
       <State empty={!s.events?.length}/>{s.events?.map(e=><div className="list-row" key={e.id}><strong>{e.type}</strong><span>{formatTime(e.timestamp)}</span></div>)}
     </Card><Card title={t('Maintenance records','Historique de maintenance','سجلات الصيانة')}>
@@ -255,7 +255,7 @@ function SimulationLab() {
     ['mains_available',false,t('Cut power','Couper le secteur','قطع التغذية')],['mains_available',true,t('Restore power','Rétablir le secteur','استعادة التغذية')],
     ['low_battery',true,t('Low battery','Batterie faible','بطارية منخفضة')],['low_battery',false,t('Restore battery','Rétablir batterie','استعادة البطارية')]
   ] as const
-  return <><State loading={simulation.isPending} error={simulation.error||scenarios.error||action.error}/>{state&&<div className="overview-grid">
+  return <><State loading={simulation.isPending} error={simulation.error||scenarios.error||action.error}/>{state&&<div className="simulation-grid">
     <Card title={t('Simulator controls','Commandes du simulateur','التحكم بالمحاكي')} detail={state.status}>
       <div className="filters">{[['start',t('Start','Démarrer','بدء')],['pause',t('Pause','Pause','إيقاف مؤقت')],['stop',t('Stop','Arrêter','إيقاف')],['reset',t('Reset','Réinitialiser','إعادة ضبط')]].map(([k,label])=><button className={k==='start'?'primary':'secondary'} key={k} disabled={action.isPending} onClick={()=>send(k)}>{label}</button>)}</div>
       <div className="filters"><label>{t('Scenario','Scénario','السيناريو')}<select value={state.scenario} onChange={e=>send('scenario',{scenario:e.target.value})}>{Object.entries(scenarios.data||{}).map(([k,label])=><option key={k} value={k}>{t(label,...(translations[k]||[label,label]))}</option>)}</select></label>

@@ -3,7 +3,7 @@ import { Link, NavLink, Outlet, useOutletContext } from 'react-router-dom'
 import { MapPin, Upload } from 'lucide-react'
 import { useMutation } from '@tanstack/react-query'
 import { call, useApi, useStream } from './api'
-import { Card, RiskMap, State, Status, Timestamp } from './components'
+import { Card, State, Status, Timestamp } from './components'
 import { LanguagePicker, useLocale } from './i18n'
 import type { Station } from './types'
 
@@ -18,7 +18,6 @@ export function PublicLayout() {
   const connected = useStream(false)
   return <><header className="public-nav"><Link to="/" aria-label="TRIKNA"><img src="/logo-public.png" alt="TRIKNA"/></Link><nav>
     <NavLink end to="/">{t('Home','Accueil','الرئيسية')}</NavLink>
-    <NavLink to="/map">{t('Flood map','Carte des crues','خريطة الفيضانات')}</NavLink>
     <NavLink to="/report">{t('Report danger','Signaler','الإبلاغ')}</NavLink>
     <NavLink to="/expert">{t('Expert area','Espace expert','مساحة الخبراء')}</NavLink>
   </nav><LanguagePicker/></header><Outlet context={connected}/></>
@@ -47,25 +46,12 @@ export function Home() {
       'Consultez les conditions signalées aux passages surveillés et signalez un danger.',
       'اطّلع على الحالات المبلغ عنها عند المعابر المراقبة وأبلغ عن خطر محلي.')}</p>
     <nav className="hero-actions">
-      <Link to="/map">{t('Flood map','Carte des crues','خريطة الفيضانات')}</Link>
       <Link to="/report">{t('Report a danger','Signaler un danger','الإبلاغ عن خطر')}</Link>
     </nav>
   </div><Card title={t('Public stations','Stations publiques','المحطات العامة')}>
     <State loading={stations.isPending} error={stations.error}/>
     {stations.data && <CrossingList stations={stations.data}/>}
   </Card></section></main>
-}
-
-export function PublicMap() {
-  const { t } = useLocale()
-  const query = usePublicStations()
-  return <main className="public-content"><h1>{t('Flood map','Carte des crues','خريطة الفيضانات')}</h1>
-    <p>{t('Reported conditions at monitored crossings. Simulated stations are labeled.',
-      'Conditions signalées aux passages surveillés. Les stations simulées sont identifiées.',
-      'الحالات المبلغ عنها عند المعابر المراقبة. المحطات المحاكاة موسومة.')}</p>
-    <State loading={query.isPending} error={query.error}/>
-    {query.data && <><RiskMap stations={query.data} full/><CrossingList stations={query.data}/></>}
-  </main>
 }
 
 export function ReportDanger() {

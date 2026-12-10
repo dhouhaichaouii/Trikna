@@ -22,6 +22,53 @@ TARGET = "target_30s"
 MODEL_FILE = "xgb_flood_30s.json"
 META_FILE = "xgb_flood_30s_meta.json"
 logger = logging.getLogger(__name__)
+ACTUATOR_STATION = "TRIKNA-LAB"
+
+
+def predicted_risk(score, threshold):
+    if (type(score) not in (int, float) or not 0 <= score <= 1
+            or type(threshold) not in (int, float) or not .30 < threshold < .80):
+        return "UNKNOWN"
+    if score >= .80:
+        return "CRITICAL"
+    if score >= threshold:
+        return "HIGH"
+    return "MODERATE" if score >= .30 else "NORMAL"
+
+
+def actuator_command(result, checked_at):
+    if result["station_id"] != ACTUATOR_STATION or not result["available"]:
+        return None
+    risk = predicted_risk(result["score"], result["classification_threshold"])
+    if risk == "UNKNOWN":
+        return None
+    issued = datetime.fromisoformat(result["generated_at"])
+    acquired = datetime.fromisoformat(result["input_timestamp"])
+    validity = result.get("actuator_validity_ms")
+    if validity is None:
+        return None
+    expiry = acquired + timedelta(milliseconds=validity)
+    if not acquired <= issued <= checked_at < expiry:
+        return None
+    active = risk in {"HIGH", "CRITICAL"} and result["anticipatory_alert_confirmed"]
+    identity = f'{result["station_id"]}:{result["observation_id"]}:{result["model_version"]}:{result["generated_at"]}'
+    return {
+        "command_id": sha256(identity.encode()).hexdigest(),
+        "station_id": result["station_id"], "predicted_risk_level": risk,
+        "predicted_alert_active": active, "red_led_requested": active, "buzzer_requested": active,
+        "issued_at": iso(issued), "expires_at": iso(expiry), "validity_ms": validity,
+        "input_timestamp": iso(acquired), "boot_id": result["boot_id"],
+    }
+
+
+def actuator_validity_ms():
+    try:
+        value = int(setting("ACTUATOR_COMMAND_VALIDITY_MS", "5000"))
+        if 0 < value <= 10000:
+            return value
+    except ValueError:
+        pass
+    return 5000
 
 
 @dataclass(frozen=True)
@@ -100,7 +147,9 @@ def score_history(db, station_id, limit):
         Prediction.data["score"].as_float().is_not(None),
     ).order_by(Prediction.id.desc()).limit(limit)).all()
     fields = ("generated_at", "input_timestamp", "score", "classification_threshold")
-    return [{**{field: row.data[field] for field in fields}, "id": row.id} for row in reversed(rows)]
+    return [{**{field: row.data[field] for field in fields}, "id": row.id,
+             "predicted_risk_level": predicted_risk(row.data["score"], row.data["classification_threshold"])}
+            for row in reversed(rows)]
 
 
 def acquisition_query(db, station_id, generated):
@@ -132,6 +181,7 @@ def result_template(station_id, generated, model, recent):
         "boot_id": recent.payload.get("boot_id") if recent else None,
         "available": False, "reason": None, "data_quality": "UNAVAILABLE", "points": [],
         "probability_points": [], "lead_time_seconds": None, "score": None,
+        "predicted_risk_level": "UNKNOWN",
         "classification_threshold": model.score_threshold if model else None,
         "horizon_seconds": model.horizon if model else None, "target": TARGET,
         "confirmation_required": model.confirmations if model else None,
@@ -179,7 +229,9 @@ def evaluate(db, station_id, generated, settings, model, recent, previous):
     except Exception:
         logger.exception("Station %s XGBoost feature preparation or inference failed", station_id)
         return {**result, "reason": "XGBoost features or inference unavailable"}
-    result.update(available=True, data_quality="VALID", score=score)
+    result.update(available=True, data_quality="VALID", score=score,
+                  predicted_risk_level=predicted_risk(score, model.score_threshold),
+                  actuator_validity_ms=actuator_validity_ms())
     count = confirmation_count(previous, result, model)
     result.update(confirmation_count=count, anticipatory_alert_confirmed=count >= model.confirmations)
     result["probability_points"] = [{
@@ -195,7 +247,7 @@ def record(db, result):
     db.add(Prediction(station_id=station_id, timestamp=result["generated_at"], data=result))
     events = [("prediction.updated", result)]
     condition(db, station_id, "predicted_flood", result["anticipatory_alert_confirmed"],
-              result["generated_at"], events)
+              result["generated_at"], events, details={"predicted_risk_level": result["predicted_risk_level"]})
     return events
 
 
@@ -248,7 +300,7 @@ def refresh_station(db, station_id):
     return previous, events
 
 
-def current_prediction(db, station_id):
+def current_prediction(db, station_id, command_for=None):
     generated = now()
     model, error = startup_model(model_directory())
     recent = db.scalar(acquisition_query(db, station_id, generated).limit(1))
@@ -285,6 +337,25 @@ def current_prediction(db, station_id):
             weather = assumptions()
         except ValueError:
             pass
-    return {**result, "reason_code": reason_code, "model_available": model is not None,
+    risk = predicted_risk(result["score"], result["classification_threshold"]) if result["available"] else "UNKNOWN"
+    # Use the same decision for both interfaces. A later frame is allowed only
+    # within the next acquisition second while the asynchronous worker catches up.
+    command = None
+    if (risk != "UNKNOWN" and recent and result["input_timestamp"] <= recent.timestamp
+            and (command_for is None or command_for == recent.timestamp)):
+        if datetime.fromisoformat(recent.timestamp).replace(microsecond=0) - datetime.fromisoformat(
+            result["input_second"]
+        ) <= timedelta(seconds=1):
+            command = actuator_command(result, generated)
+        if command and recent.id != result["observation_id"]:
+            intervening = db.scalars(acquisition_query(db, station_id, generated).where(
+                Observation.timestamp > result["input_timestamp"], Observation.timestamp <= recent.timestamp))
+            if any(unavailable_reason(row, settings, generated)
+                   or row.payload["water_level_cm"] >= model.level_threshold
+                   or (row.payload.get("boot_id") and row.payload["boot_id"] != result["boot_id"])
+                   for row in intervening):
+                command = None
+    return {**result, "predicted_risk_level": risk, "actuator_command": command,
+            "reason_code": reason_code, "model_available": model is not None,
             "event_threshold_cm": model.level_threshold if model else None, "checked_at": iso(generated),
             "weather_assumptions": weather}

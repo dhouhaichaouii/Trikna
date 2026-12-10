@@ -1,6 +1,6 @@
 # TRIKNA
 
-TRIKNA monitors flood conditions at crossings in Tunisia. The public site provides a flood map and citizen reports. In HARDWARE mode the expert workspace monitors the physical station, its Wi-Fi or LoRa communication path, raw and filtered levels, observed alerts, automatic XGBoost risk scores, historical exports and reports. The Simulation Lab is available in the separate simulation mode.
+TRIKNA monitors flood conditions at crossings in Tunisia. The public site lists public stations and accepts citizen reports. In HARDWARE mode the expert workspace monitors the physical station, its Wi-Fi or LoRa communication path, raw and filtered levels, observed alerts, automatic XGBoost risk scores, historical exports and reports. The Simulation Lab is available in the separate simulation mode.
 
 ## Run with Docker
 

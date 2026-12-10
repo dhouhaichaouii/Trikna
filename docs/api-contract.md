@@ -10,7 +10,7 @@ OpenAPI is served at http://localhost:8000/openapi.json and Swagger at http://lo
 | Predictions | Expert bearer | GET stations/{id}/predictions, GET stations/{id}/predictions/history, POST stations/{id}/predictions/run |
 | Alerts | Expert bearer | GET alerts, alerts/{id}, POST alerts/{id}/acknowledge |
 | Citizen reports | Submission public, review expert | POST citizen-reports, GET citizen-reports, GET citizen-reports/{id}/photo, PATCH citizen-reports/{id}/status |
-| Citizen flood map | Public | GET public/stations |
+| Public stations | Public | GET public/stations |
 | History | Expert bearer | GET stations/{id}/telemetry, stations/{id}/history |
 | Reports | Expert bearer | GET reports/summary, reports/export |
 | Configuration | Expert bearer | PATCH stations/{id}/settings |
@@ -22,4 +22,6 @@ Open `/ws/monitoring` and send `{"token":"JWT"}` as the first frame for expert a
 
 The [IoT communication contract](hardware-integration.md) covers local clock synchronization, authenticated ingestion and communication states for `TRIKNA-LAB`.
 
-The lab station is visible to experts. The public map only lists stations registered as public.
+The [actuator command contract](actuator-command-contract.md) describes the optional XGBoost decision in the single-telemetry response and its expiration.
+
+The lab station is visible to experts. The citizen homepage only lists stations registered as public.
