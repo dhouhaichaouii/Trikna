@@ -7,10 +7,10 @@ OpenAPI is served at http://localhost:8000/openapi.json and Swagger at http://lo
 | Auth | Login public, profile bearer | POST auth/login, GET auth/me |
 | Monitoring | Expert bearer | GET dashboard/overview, stations, stations/{id}, stations/{id}/latest, stations/{id}/health |
 | Ingestion | X-Device-Key | POST telemetry, telemetry/batch |
-| Predictions | Expert bearer | GET stations/{id}/predictions, POST stations/{id}/predictions/run |
+| Predictions | Expert bearer | GET stations/{id}/predictions, GET stations/{id}/predictions/history, POST stations/{id}/predictions/run |
 | Alerts | Expert bearer | GET alerts, alerts/{id}, POST alerts/{id}/acknowledge |
 | Citizen reports | Submission public, review expert | POST citizen-reports, GET citizen-reports, GET citizen-reports/{id}/photo, PATCH citizen-reports/{id}/status |
-| Citizen map and routes | Public | GET public/stations, GET routes/options, POST routes/check |
+| Citizen flood map | Public | GET public/stations |
 | History | Expert bearer | GET stations/{id}/telemetry, stations/{id}/history |
 | Reports | Expert bearer | GET reports/summary, reports/export |
 | Configuration | Expert bearer | PATCH stations/{id}/settings |
@@ -22,4 +22,4 @@ Open `/ws/monitoring` and send `{"token":"JWT"}` as the first frame for expert a
 
 The [IoT communication contract](hardware-integration.md) covers local clock synchronization, authenticated ingestion and communication states for `TRIKNA-LAB`.
 
-Routes connect Tunis with Nabeul, Jendouba or Kairouan. They provide demo geometries and the condition of matched crossings at the time of the check. A route with incomplete coverage can contain hazards anywhere along its geometry.
+The lab station is visible to experts. The public map only lists stations registered as public.

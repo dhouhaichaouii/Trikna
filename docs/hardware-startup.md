@@ -1,4 +1,4 @@
-# Phase 1 · Station A en Wi-Fi direct sous Windows
+# Déploiement matériel TRIKNA sous Windows
 
 La station logique `TRIKNA-LAB` reçoit les mesures de Station A, en Wi-Fi direct ou via le relais LoRa de Station B. L'équipe IoT gère les appareils et leur programmation. Le [contrat IoT](hardware-integration.md) décrit l'horloge locale, l'authentification et le format à transmettre à FastAPI.
 
@@ -8,8 +8,9 @@ La station logique `TRIKNA-LAB` reçoit les mesures de Station A, en Wi-Fi direc
 | Seuil d'avertissement provisoire | 4 cm |
 | Seuil critique | 5 cm |
 | Cadence configurée côté backend | 1 s |
-| Hauteur maximale du profil laboratoire | 16,9 cm |
-| Distance entre le capteur et le fond | 25 cm à titre provisoire, à remplacer après calibration |
+| Hauteur physique du bac | 16,9 cm |
+| Niveau maximal mesurable | 10 cm |
+| Distance calibrée entre le capteur et le fond | 12 cm |
 
 Le niveau d'eau correspond à la distance de référence moins la distance mesurée jusqu'à la surface. En Wi-Fi direct, envoyer `communication_mode: "WIFI_DIRECT"` et omettre les métriques radio, débit, pluie et batterie non mesurées. Le délai d'obsolescence est de **10 s** pour `TRIKNA-LAB`.
 
@@ -35,6 +36,18 @@ $hardware = @('--env-file', '.env.hardware', '-p', 'trikna-hardware', '-f', 'doc
 docker compose @hardware up --build -d --wait
 docker compose @hardware exec -T api python -m backend.app.provision
 ```
+
+Pour mettre à jour une pile déjà déployée, réutiliser son nom de projet et son fichier `.env.hardware` afin de conserver le volume PostgreSQL. Avec le nom de projet de ce guide, exécuter les commandes suivantes depuis la racine.
+
+```powershell
+docker compose @hardware up --build -d --wait api frontend
+docker compose @hardware ps
+Invoke-RestMethod 'http://127.0.0.1:8000/api/v1/health'
+Invoke-RestMethod 'http://127.0.0.1:8000/api/v1/time'
+Start-Process 'http://127.0.0.1:8080'
+```
+
+Les URL supposent les ports par défaut. Utiliser les ports configurés localement si nécessaire. La station déjà enregistrée est conservée dans PostgreSQL.
 
 ## Accès depuis le réseau local
 
@@ -89,7 +102,7 @@ $body = @{
     timestamp_origin = 'DEVICE_UTC'
     communication_mode = 'WIFI_DIRECT'
     water_level_cm = 5.2
-    distance_cm = 19.8
+    distance_cm = 6.8
     sensor_valid = $true
     red_led_active = $true
     local_alert_active = $true
@@ -110,7 +123,3 @@ docker compose @test down
 ```
 
 Sur une première insertion, la réponse HTTP 200 contient `duplicate=False` et `live=True`. La requête SQL doit retourner une ligne pour cet identifiant, avec un niveau de `5.2` et un état LoRa SQL `NULL`. Cette trame artificielle sert uniquement au test d'intégration dans le volume isolé. La règle pare-feu du port 8000 suffit à vérifier le LAN de la pile matérielle avec `/health`. Le POST de test reste local au PC Docker.
-
-## Fournisseurs de routage facultatifs
-
-`GEOCODING_URL` et `ROUTING_URL` restent disponibles pour configurer des fournisseurs compatibles Nominatim et OSRM. La station de laboratoire reste exclue de la couverture des itinéraires.

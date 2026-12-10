@@ -1,10 +1,11 @@
 from datetime import timedelta
+import csv
+from io import StringIO
 import json
 
-import httpx
 import pytest
 
-from backend.app import api, monitoring, prediction, routes, security
+from backend.app import api, monitoring, prediction, security
 from backend.app.config import iso, now
 from backend.app.db import Station, StationConfig
 from backend.app.schema import StationSettings
@@ -71,6 +72,88 @@ def test_direct_wifi_telemetry_without_optional_instruments(hardware):
     assert station["health"] == "ONLINE"
     assert station["risk"] == "CRITICAL"
     assert "communication_loss" not in {alert["type"] for alert in station["alerts"]}
+
+
+def test_hardware_rate_uses_acquisition_history_across_read_endpoints(hardware, monkeypatch):
+    client, expert = hardware
+    start = now().replace(microsecond=0) - timedelta(seconds=25)
+    monkeypatch.setattr(monitoring, "now", lambda: start + timedelta(seconds=19))
+    cases = [
+        ("first", 2, 0, "a", None),
+        ("rising", 2.5, 1, "a", 15),
+        ("falling", 2, 2, "a", -15),
+        ("stable", 2, 3, "a", 0),
+        ("fault", None, 4, "a", None),
+        ("recovered", 4, 5, "a", 0),
+        ("after-gap", 5, 15, "a", None),
+        ("reboot", 6, 16, "b", None),
+        ("short-interval", 6.5, 16.1, "b", None),
+        ("current", 7, 18.1, "b", 0),
+    ]
+    for name, level, seconds, boot, _ in cases:
+        payload = message(name, level, timestamp=iso(start + timedelta(seconds=seconds)), boot_id=boot,
+                          rise_rate_cm_per_min=999, communication_mode="WIFI_DIRECT")
+        if name == "current":
+            payload["local_alert_active"] = True
+        assert client.post(API + "/telemetry", headers=KEY, json=payload).status_code == 200
+    endpoint = f"{API}/stations/{SID}"
+    history = client.get(endpoint + "/history", headers=expert).json()["items"]
+    assert [(r["message_id"], r["rise_rate_cm_per_min"]) for r in reversed(history)] == [
+        (name, rate) for name, _, _, _, rate in cases
+    ]
+    bounded = client.get(endpoint + "/history", headers=expert, params={
+        "start": iso(start + timedelta(seconds=1)), "end": iso(start + timedelta(seconds=1)), "limit": 1
+    }).json()["items"]
+    assert bounded[0]["rise_rate_cm_per_min"] == 15
+    fault = next(row for row in history if row["message_id"] == "fault")
+    assert (fault["water_level_cm"], fault["water_level_filled_cm"], fault["water_level_filtered_cm"]) == (None, 2, 2)
+    assert fault["is_imputed"] and fault["rise_rate_cm_per_min"] is None
+    dashboard = client.get(API + "/dashboard/overview", headers=expert).json()
+    assert dashboard["station"]["latest"]["rise_rate_cm_per_min"] == 0
+    assert dashboard["station"]["latest"]["water_level_filtered_cm"] == 6
+    assert dashboard["station"]["latest"]["local_alert_active"] is True
+    assert history[1]["local_alert_active"] is None
+
+    report = client.get(API + "/reports/summary", headers=expert, params={"station_id": SID}).json()
+    assert report["maximum_cm"] == 7
+    assert report["maximum_filtered_cm"] == 6
+    assert report["maximum_rise_rate_cm_per_min"] == 15
+    assert next(row for row in report["levels"] if row["message_id"] == "after-gap")["gap_before"] is True
+    exported = client.get(API + "/reports/export", headers=expert, params={"station_id": SID})
+    rows = {row["message_id"]: row for row in csv.DictReader(StringIO(exported.text))}
+    assert float(rows["falling"]["rise_rate_cm_per_min"]) == -15
+    assert rows["after-gap"]["rise_rate_cm_per_min"] == ""
+
+    monkeypatch.setattr(monitoring, "now", lambda: start + timedelta(seconds=28.1))
+    station = client.get(endpoint + "/health", headers=expert).json()
+    assert station["latest"]["rise_rate_cm_per_min"] is None
+    assert station["communication_state"] == "DISCONNECTED"
+
+    with api.Session.begin() as db:
+        stored = monitoring.latest(db, SID)
+        assert stored.payload["water_level_cm"] == 7
+        assert stored.payload["rise_rate_cm_per_min"] == 999
+        assert "water_level_filtered_cm" not in stored.payload
+
+
+def test_calibrated_range_limits_new_measurements_without_hiding_history(hardware):
+    client, expert = hardware
+    endpoint = f"{API}/stations/{SID}"
+    assert client.post(API + "/telemetry", headers=KEY, json=message("before-calibration", 13)).status_code == 200
+    with api.Session.begin() as db:
+        station = db.get(Station, SID)
+        station.info = {**station.info, "max_water_level_cm": 10}
+        config = db.get(StationConfig, SID)
+        config.options = {**config.options, "warning": 4, "critical": 5, "reference_distance_cm": 12}
+    station = client.get(endpoint, headers=expert).json()
+    assert station["max_water_level_cm"] == 10
+    assert station["settings"]["reference_distance_cm"] == 12
+    assert client.patch(endpoint + "/settings", headers=expert,
+                        json={**station["settings"], "critical": 11}).status_code == 422
+    assert client.post(API + "/telemetry", headers=KEY, json=message("above-range", 10.01)).status_code == 422
+    assert client.post(API + "/telemetry", headers=KEY, json=message("at-limit", 10)).status_code == 200
+    history = client.get(endpoint + "/history", headers=expert).json()["items"]
+    assert [r["water_level_cm"] for r in history] == [10, 13]
 
 
 def test_communication_switches_without_replacing_duplicate_or_delayed_measurements(hardware):
@@ -215,21 +298,12 @@ def test_inference_contract_and_websocket(hardware, monkeypatch, tmp_path):
     assert [p["horizon"] for p in events[0][1]["points"]]==[5,15]
 
 
-def test_real_route_without_fabricated_coverage(hardware, monkeypatch):
+def test_removed_itinerary_endpoints_preserve_public_map_and_iot(hardware):
     client, _ = hardware
-    body = {"departure":"Tunis","destination":"Nabeul","departure_time":iso(),"transport":"car"}
-    assert client.post(API+"/routes/check",json=body).status_code == 503
-    monkeypatch.setenv("ROUTING_URL","https://route.example")
-    monkeypatch.setenv("GEOCODING_URL","https://geo.example/search")
-    real_client = httpx.Client
-    def response(request):
-        if request.url.host == "geo.example":
-            return httpx.Response(200,json=[{"lat":"36.8","lon":"10.1"}])
-        return httpx.Response(200,json={"routes":[{"geometry":{"coordinates":[[10.1,36.8],[10.7,36.5]]},
-                                                "distance":50000,"duration":3600}]})
-    monkeypatch.setattr(routes.httpx,"Client",lambda **kwargs:real_client(transport=httpx.MockTransport(response),**kwargs))
-    result = client.post(API+"/routes/check",json=body).json()["routes"][0]
-    assert result["risk"]=="UNKNOWN" and result["crossings"]==[] and result["distance_m"]==50000
+    assert client.get(API + "/routes/options").status_code == 404
+    assert client.post(API + "/routes/check", json={}).status_code == 404
+    assert client.get(API + "/public/stations").json() == []
+    assert client.get(API + "/time").status_code == 200
 
 
 def test_model_features_use_the_manifest_time_grid(tmp_path):

@@ -9,7 +9,7 @@
 
 ## Updated files
 
-- API and hardware behavior: `backend/app/api.py`, `config.py`, `main.py`, `monitoring.py`, `prediction.py`, `provision.py`, `routes.py`, `schema.py` in `backend/app/`
+- API and hardware behavior: `backend/app/api.py`, `config.py`, `main.py`, `monitoring.py`, `prediction.py`, `provision.py`, `schema.py` in `backend/app/`
 - Interface: `components.tsx`, `expert.tsx`, `operations.tsx`, `public.tsx`, `types.ts` in `frontend/src/`
 - Deployment and docs: `docker-compose.yml`, `.dockerignore`, `.gitignore`, `README.md`, `docs/hardware-integration.md`, `docs/ai-integration.md`
 
@@ -19,7 +19,7 @@ The optional telemetry and station settings extensions use existing JSON columns
 
 - Python suite: 13 passed. Covers source isolation, optional fields, invalid ultrasonic data, duplicate IDs, delayed observations, critical alert persistence through fault and staleness, communication recovery, WebSocket telemetry event, CSV expansion, feature time-grid and classifier compatibility, timestamp reconstruction and outbox retry.
 - Vite production build: passed. Existing bundle-size advisory remains.
-- Playwright: 1 hardware test and 2 simulation regressions passed against isolated Compose projects. The hardware test used a labeled software fixture in a separate database and checked the live browser update, ultrasonic distance, red LED command, absence of Simulation Lab and routing unavailable state. No fixture observation was inserted into a production hardware database.
+- Playwright: 1 hardware test and 2 simulation regressions passed against isolated Compose projects. The hardware test used a labeled software fixture in a separate database and checked the live browser update, ultrasonic distance, red LED command and absence of Simulation Lab. No fixture observation was inserted into a production hardware database.
 - Deployment smoke: PostgreSQL, API and frontend started in hardware mode, and a provisioned laboratory station initially had no coordinates or telemetry.
 
 Device programming and bench verification are handled by the IoT team. See [startup](hardware-startup.md), the [IoT communication contract](hardware-integration.md), [integration acceptance](hardware-validation.md) and [model integration](ai-integration.md).

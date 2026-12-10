@@ -14,6 +14,7 @@ from .monitoring import reconcile
 from .prediction import refresh_demo, refresh_hardware
 from .realtime import publish, stream
 from .simulation import initialize, router as simulation_router
+from . import xgb_prediction
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +25,10 @@ def startup():
     with Session.begin() as db:
         seed(db)
         initialize(db)
+    if SOURCE == "HARDWARE" and xgb_prediction.model_directory():
+        _, error = xgb_prediction.startup_model(xgb_prediction.model_directory())
+        if error:
+            logger.warning("%s", error)
 
 
 def check_links():
@@ -47,7 +52,7 @@ def refresh_predictions():
 
 async def watch_predictions():
     while True:
-        await asyncio.sleep(4)
+        await asyncio.sleep(.5 if SOURCE == "HARDWARE" and xgb_prediction.model_directory() else 4)
         try:
             publish(await asyncio.to_thread(refresh_predictions))
         except Exception:

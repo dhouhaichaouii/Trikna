@@ -74,13 +74,6 @@ class ForecastRequest(BaseModel):
     unit: Literal["seconds", "minutes", "hours"] | None = None
 
 
-class RouteRequest(BaseModel):
-    departure: str = Field(min_length=2, max_length=80)
-    destination: str = Field(min_length=2, max_length=80)
-    departure_time: AwareDatetime
-    transport: Literal["car", "motorcycle", "bicycle", "walking", "public transport"]
-
-
 class Login(BaseModel):
     username: str = Field(min_length=1, max_length=100)
     password: str = Field(min_length=1, max_length=256)

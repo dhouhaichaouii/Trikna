@@ -2,17 +2,8 @@
 from datetime import datetime, timedelta
 from statistics import median, pstdev
 
+from .feature_engineering import FEATURE_NAMES, LAGS, WINDOWS
 from .weather_config import FIXED_WEATHER_MM_H, assumptions
-
-LAGS = (1, 3, 5, 10, 20)
-WINDOWS = (5, 10, 20)
-FEATURE_NAMES = (
-    "level_cm",
-    *(name for lag in LAGS for name in (f"lag_{lag}s_cm", f"rise_rate_{lag}s_cm_s")),
-    *(name for width in WINDOWS for name in (f"mean_{width}s_cm", f"std_{width}s_cm")),
-    "acceleration_5s_cm_s2",
-    *FIXED_WEATHER_MM_H,
-)
 
 
 def inputs(history, manifest):

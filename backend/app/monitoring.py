@@ -1,13 +1,13 @@
 from datetime import datetime, timedelta
 
 from fastapi import HTTPException
-from sqlalchemy import select, update
+from sqlalchemy import and_, or_, select, update
 
 from .config import SOURCE, iso, now, station_stale_seconds
 from .db import Alert, DeviceEvent, Observation, Station, StationConfig
+from .preprocessing import AcquisitionFilter, LOOKBACK_SECONDS
 from .schema import StationSettings
 
-RANK = dict(UNKNOWN=-1, NORMAL=0, MODERATE=1, HIGH=2, CRITICAL=3)
 KINDS = {
     "rising_water": ("MODERATE", "Water level rising quickly"),
     "warning_threshold": ("HIGH", "Warning threshold exceeded"),
@@ -21,6 +21,7 @@ KINDS = {
     "communication_restored": ("NORMAL", "Station communication restored"),
     "firmware_restart": ("MODERATE", "Firmware restarted"),
     "prediction_unavailable": ("MODERATE", "Prediction unavailable"),
+    "predicted_flood": ("HIGH", "Anticipatory warning: XGBoost predicts a crossing within 30 seconds"),
 }
 
 
@@ -48,6 +49,44 @@ def observations(db, station_id, start=None, end=None):
 
 def observation(row):
     return {**row.payload, "received_at": row.received_at}
+
+
+def filter_history(db, station_id, timestamp, before_id=None):
+    start = iso(datetime.fromisoformat(timestamp) - timedelta(seconds=LOOKBACK_SECONDS))
+    earlier = Observation.timestamp < timestamp
+    if before_id is not None:
+        earlier = or_(earlier, and_(Observation.timestamp == timestamp, Observation.id < before_id))
+    query = observations(db, station_id, start).where(earlier)
+    return db.scalars(query.order_by(None).order_by(Observation.timestamp, Observation.id))
+
+
+def filter_observation(filter_state, payload, timestamp):
+    raw = payload.get("water_level_cm") if payload["sensor_valid"] else None
+    return filter_state.push(datetime.fromisoformat(timestamp), raw, payload.get("boot_id"))
+
+
+def observation_series(db, rows):
+    """Serialize a descending range with enough preceding context to warm the filter."""
+    if not rows or rows[0].source != "HARDWARE":
+        return [observation(row) for row in rows]
+    chronological = sorted(rows, key=lambda row: (row.timestamp, row.id))
+    oldest = chronological[0]
+    filter_state = AcquisitionFilter()
+    for row in filter_history(db, oldest.station_id, oldest.timestamp, oldest.id):
+        filter_observation(filter_state, row.payload, row.timestamp)
+    result = {}
+    for row in chronological:
+        payload = observation(row)
+        filtered = filter_observation(filter_state, payload, row.timestamp)
+        payload.update(water_level_filled_cm=filtered.filled, water_level_filtered_cm=filtered.filtered,
+                       is_imputed=filtered.imputed, rise_rate_cm_per_min=filtered.rate,
+                       filter_reset=filtered.reset)
+        result[row.id] = payload
+    return [result[row.id] for row in rows]
+
+
+def measurement_limit(info):
+    return info.get("max_water_level_cm", info.get("tank_height_cm"))
 
 
 def latest(db, station_id):
@@ -84,8 +123,10 @@ def alerts_for(db, station_id=None):
 def snapshot(db, row, public=False):
     settings = options(db, row.id)
     reading = latest(db, row.id)
-    p = observation(reading) if reading else None
+    p = observation_series(db, [reading])[0] if reading else None
     old = stale(reading, settings)
+    if p and old and row.source == "HARDWARE":
+        p["rise_rate_cm_per_min"] = None
     disconnected = row.source == "SIMULATED" and p is not None and p.get("lora_connected") is False
     communication_state = "DISCONNECTED" if old else p.get("communication_mode") or "UNKNOWN"
     observed = "UNKNOWN" if old or disconnected else risk(p, settings, p.get("observed_risk", "UNKNOWN"))
@@ -158,12 +199,24 @@ def ingest(db, message, source):
     ts = iso(message.timestamp)
     live = previous is None or ts > previous.timestamp
     settings = options(db, row.id)
-    if row.info.get("hardware_profile") and message.sensor_valid and message.water_level_cm > row.info["tank_height_cm"]:
-        raise HTTPException(422, "Measured height exceeds the configured laboratory tank")
+    limit = measurement_limit(row.info)
+    if row.info.get("hardware_profile") and limit is not None and message.sensor_valid and message.water_level_cm > limit:
+        raise HTTPException(422, "Measured height exceeds the configured measurement limit")
     payload = message.model_dump(mode="json")
     payload["timestamp"] = ts
     prior = previous.payload if previous else {}
-    payload["observed_risk"] = risk(payload, settings, prior.get("observed_risk", "UNKNOWN") if live else "UNKNOWN")
+    evaluation = payload
+    if source == "HARDWARE":
+        if "local_alert_active" not in message.model_fields_set:
+            payload["local_alert_active"] = None
+        rate = None
+        if live:
+            filter_state = AcquisitionFilter()
+            for earlier in filter_history(db, row.id, ts):
+                filter_observation(filter_state, earlier.payload, earlier.timestamp)
+            rate = filter_observation(filter_state, payload, ts).rate
+        evaluation = {**payload, "rise_rate_cm_per_min": rate}
+    payload["observed_risk"] = risk(evaluation, settings, prior.get("observed_risk", "UNKNOWN") if live else "UNKNOWN")
     record = Observation(station_id=row.id, source=source, message_id=message.message_id,
                          timestamp=ts, received_at=iso(), payload=payload)
     db.add(record)
@@ -172,7 +225,7 @@ def ingest(db, message, source):
         category = payload["observed_risk"]
         fault = message.fault_code
         states = {
-            "rising_water": message.sensor_valid and (message.rise_rate_cm_per_min or 0) >= 2,
+            "rising_water": message.sensor_valid and (evaluation["rise_rate_cm_per_min"] or 0) >= 2,
             "warning_threshold": category in {"HIGH", "CRITICAL"},
             "critical_threshold": category == "CRITICAL",
             "sensor_disconnected": fault == "SENSOR_DISCONNECTED",

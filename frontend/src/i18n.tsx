@@ -36,6 +36,7 @@ export const alertLabels: Record<string,[string,string,string]> = {
   rising_water:['Water level rising quickly','Montée rapide des eaux','ارتفاع سريع للمياه'],
   warning_threshold:['Warning threshold exceeded','Seuil de vigilance dépassé','تجاوز عتبة التحذير'],
   critical_threshold:['Critical threshold exceeded','Seuil critique dépassé','تجاوز العتبة الحرجة'],
+  predicted_flood:['Crossing predicted within 30 seconds','Franchissement anticipé dans les 30 secondes','تجاوز متوقع خلال ٣٠ ثانية'],
   sensor_disconnected:['Water sensor disconnected','Capteur d’eau déconnecté','مستشعر المياه مفصول'],
   invalid_measurement:['Invalid water measurement','Mesure d’eau invalide','قياس المياه غير صالح'],
   frozen_sensor:['Frozen sensor values','Valeurs du capteur figées','قراءات المستشعر ثابتة'],

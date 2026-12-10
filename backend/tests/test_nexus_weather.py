@@ -31,16 +31,17 @@ def test_weather_inference_records_assumptions_without_height(hardware, monkeypa
     assert "23 valid" in result["reason"]
     for i in range(22,0,-1):
         add(i)
-    result = client.post(base+"/run",json={},headers=expert).json()
-    assert "not configured" in result["reason"]
-    weather = dict.fromkeys(weather_config.FIXED_WEATHER_MM_H,25)
-    monkeypatch.setattr(weather_config,"FIXED_WEATHER_MM_H",weather)
+    weather = dict(weather_config.FIXED_WEATHER_MM_H)
+    with monkeypatch.context() as unconfigured:
+        unconfigured.setattr(weather_config, "FIXED_WEATHER_MM_H", dict.fromkeys(weather))
+        result = client.post(base+"/run",json={},headers=expert).json()
+        assert "not configured" in result["reason"]
     add(-1)
     with api.Session.begin() as db:
         result = prediction.refresh_hardware(db)[0][1]
     assert result["available"], result["reason"]
     assert result["source"] == "REAL_MODEL" and result["points"] == []
-    assert result["probability_points"][0]["crossing_probability"] == .25
+    assert result["probability_points"][0]["crossing_probability"] == .40
     assert result["probability_points"][0]["target_timestamp"] == iso(anchor+timedelta(seconds=31))
     assert result["weather_assumptions"] == {"source":"FIXED_DEMO_ASSUMPTION","unit":"mm/h","features":weather}
     assert client.get(base,headers=expert).json()["weather_assumptions"]["features"] == weather

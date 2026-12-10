@@ -1,0 +1,19 @@
+# Normalize text to LF in the index and working tree.
+* text=auto eol=lf
+
+# Windows batch files require CRLF in the working tree.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Preserve binary assets and serialized models byte for byte.
+*.png binary -eol
+*.jpg binary -eol
+*.jpeg binary -eol
+*.gif binary -eol
+*.webp binary -eol
+*.ico binary -eol
+*.pdf binary -eol
+*.zip binary -eol
+*.joblib binary -eol
+*.pkl binary -eol
+*.ubj binary -eol

@@ -12,6 +12,7 @@ from .db import Prediction, Station
 from .monitoring import latest, observations, options, stale
 from .nexus_features import inputs as nexus_inputs
 from .schema import ForecastRequest
+from . import xgb_prediction
 
 SECONDS = {"seconds": 1, "minutes": 60, "hours": 3600}
 
@@ -230,6 +231,10 @@ def refresh_demo(db):
 def refresh_hardware(db):
     events = []
     for sid in db.scalars(select(Station.id).where(Station.source == "HARDWARE")):
+        if xgb_prediction.model_directory():
+            _, emitted = xgb_prediction.refresh_station(db, sid)
+            events.extend(emitted)
+            continue
         recent = latest(db, sid)
         prior = db.scalar(select(Prediction).where(Prediction.station_id == sid).order_by(Prediction.id.desc()).limit(1))
         if not recent or (prior and recent.received_at <= prior.timestamp and not (

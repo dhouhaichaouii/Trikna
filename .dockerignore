@@ -12,3 +12,4 @@ gateway/.env
 **/dist
 *.db*
 .env
+models/

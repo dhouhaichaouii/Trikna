@@ -19,7 +19,7 @@ Envoyer un objet JSON à `POST /api/v1/telemetry` avec les en-têtes `Content-Ty
   "timestamp": "2026-12-10T10:00:00.123Z",
   "timestamp_origin": "DEVICE_UTC",
   "sensor_valid": true,
-  "distance_cm": 19.8,
+  "distance_cm": 6.8,
   "water_level_cm": 5.2,
   "red_led_active": true,
   "local_alert_active": true,
@@ -43,5 +43,11 @@ Le relais conserve le même `station_id`, `message_id` et `timestamp` pour une a
 ## État affiché
 
 Les snapshots expert exposent `communication_state`. Cet état vaut `WIFI_DIRECT` ou `LORA_RELAY` selon la dernière acquisition fraîche, `UNKNOWN` si le trajet manque, ou `DISCONNECTED` si aucune acquisition n'est disponible ou si la dernière date d'au moins **10 secondes**. Un capteur en défaut peut continuer à communiquer. Les deux derniers états sont calculés par FastAPI et sont rejetés en entrée comme valeurs de `communication_mode`.
+
+Pour le profil `TRIKNA-LAB`, la référence calibrée est de **12 cm** et le niveau maximal mesurable de **10 cm**. En lecture matérielle, `water_level_cm` reste le niveau brut enregistré. FastAPI calcule `water_level_filled_cm`, `water_level_filtered_cm`, `is_imputed` et `rise_rate_cm_per_min` à partir de l'historique. Ces champs dérivés sont disponibles en lecture et en CSV sans modifier le schéma d'ingestion.
+
+Le calcul traite les acquisitions dans l'ordre temporel, à raison de la première acquisition par seconde UTC. Il propage la dernière valeur valide sur deux cases manquantes au maximum, puis prend la médiane causale des trois dernières valeurs disponibles du segment. Une interruption de plus de deux cases manquantes ou un changement de démarrage détecté réinitialise la fenêtre. La vitesse vaut 60 fois la différence de niveau filtré entre les deux cases successives. Elle est indisponible si la case actuelle est imputée, si la mesure est invalide, si le filtre vient de redémarrer ou si le snapshot est périmé. Les cases manquantes servent au calcul interne. Les historiques continuent à retourner uniquement les acquisitions reçues.
+
+Le buzzer est affiché comme une commande déclarée via `local_alert_active`.
 
 L'ancienne passerelle série est documentée séparément dans le [guide logiciel de la passerelle](../gateway/README.md).

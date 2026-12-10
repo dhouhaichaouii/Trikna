@@ -2,6 +2,7 @@ import { lazy, useEffect, useState, type FormEvent, type ReactNode } from 'react
 import { Activity, ArrowUpRight, Bell, BrainCircuit, CloudRain, FileText, FlaskConical, HeartPulse, History as HistoryIcon, LayoutDashboard, LogOut, Map, MapPin, Radio, Settings2, ShieldAlert, Waves } from 'lucide-react'
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { AiRiskSummary } from './ai-prediction'
 import { call, formatTime, getToken, optional, useApi, useStream } from './api'
 import { Card, RiskMap, State, Status, Timestamp } from './components'
 import { alertLabels, LanguagePicker, useLocale } from './i18n'
@@ -80,13 +81,15 @@ export function ExpertLayout() {
 
 const ranges:Record<string,number> = {'1h':1,'6h':6,'24h':24,'7d':168}
 export function useChartHistory(id?: string, range = '1h') {
+  const {connected} = useExpert()
   const [anchor,setAnchor] = useState(Date.now)
   useEffect(() => {
     const timer = setInterval(() => setAnchor(Date.now()), 60000)
     return () => clearInterval(timer)
   },[])
   const start = new Date(anchor-ranges[range]*3600000).toISOString()
-  return useApi<History>('/stations/'+id+'/history?limit=4000&start='+encodeURIComponent(start),!!id)
+  return useApi<History>('/stations/'+id+'/history?limit=4000&start='+encodeURIComponent(start),!!id,
+    connected ? undefined : stationPollingMs)
 }
 
 export function Kpi({ label,value,unit,sub,icon,tone='' }: {label:string;value:ReactNode;unit?:string;sub?:ReactNode;icon:ReactNode;tone?:string}) {
@@ -96,14 +99,25 @@ export function Kpi({ label,value,unit,sub,icon,tone='' }: {label:string;value:R
 
 export function AlertRows({ alerts, action }: { alerts: Alert[]; action?: (a:Alert)=>ReactNode }) {
   const { t } = useLocale()
-  return <>{alerts.length ? alerts.map(a => <div key={a.id} className="list-row alert-row">
-    <div><strong>{alertLabels[a.type] ? t(...alertLabels[a.type]) : a.description}</strong><small>{a.station_id} · {formatTime(a.timestamp)}</small>{a.resolved_at&&<small>{t('Resolved','Résolue','محلول')} · {formatTime(a.resolved_at)}</small>}</div>
+  return <>{alerts.length ? alerts.map(a => <div key={a.id} className={'list-row alert-row'+(a.type === 'predicted_flood' ? ' anticipated-alert' : '')}>
+    <div>
+      {a.type === 'predicted_flood' && <span className="ai-alert-label">{t('Anticipatory AI alert','Alerte anticipée IA','إنذار استباقي بالذكاء الاصطناعي')}</span>}
+      {a.type === 'critical_threshold' && <span className="observed-alert-label">{t('Observed critical alert','Alerte critique observée','إنذار حرج مرصود')}</span>}
+      <strong>{alertLabels[a.type] ? t(...alertLabels[a.type]) : a.description}</strong><small>{a.station_id} · {formatTime(a.timestamp)}</small>{a.resolved_at&&<small>{t('Resolved','Résolue','محلول')} · {formatTime(a.resolved_at)}</small>}</div>
     <div><Status risk={a.severity}/><small>{a.active ? t('Active','Active','نشط') : t('Resolved','Résolue','محلول')} · {a.acknowledged_by ? t('Acknowledged','Acquittée','تم الإقرار') : t('Unacknowledged','Non acquittée','لم يتم الإقرار')}</small></div>
     {action?.(a)}
   </div>) : <State empty/>}</>
 }
 
 export const water = (v:number|null|undefined, meters:boolean) => v == null ? '—' : (v/(meters?100:1)).toFixed(meters?3:1)
+function useWaterTrend(rate: number | null | undefined) {
+  const {t} = useLocale()
+  if (rate == null) return t('Unavailable','Indisponible','غير متاح')
+  if (rate > 0) return t('Rising','Montée','ارتفاع')
+  if (rate < 0) return t('Falling','Baisse','انخفاض')
+  return t('Stable','Stable','مستقر')
+}
+
 export function OverviewPage() {
   const { t } = useLocale()
   const {station,meters,connected} = useExpert()
@@ -112,31 +126,38 @@ export function OverviewPage() {
     connected ? undefined : stationPollingMs)
   const history = useChartHistory(station?.id,range)
   const o = dash.data
+  const rate = o?.station?.stale ? null : o?.station?.latest?.rise_rate_cm_per_min
+  const trend = useWaterTrend(rate)
   if (!o) return <State loading={dash.isLoading} error={dash.error}/>
   const s = o.station
   const r = s?.latest
   const hardware = s?.source === 'HARDWARE'
   const unit = meters ? 'm' : 'cm'
-  const level = r?.sensor_valid ? water(r.water_level_cm,meters) : '—'
+  const level = hardware ? water(r?.water_level_filtered_cm,meters) : r?.sensor_valid ? water(r.water_level_cm,meters) : '—'
+  const imputed = hardware && !s?.stale && r?.is_imputed
   return <>
     <div className="kpi-grid">
       <Kpi label={t('Monitored locations','Sites surveillés','المواقع المراقبة')} value={String(o.station_count).padStart(2,'0')} unit={t('crossings','passages','معابر')} sub={o.healthy+' '+t('healthy devices','appareils en bon état','أجهزة سليمة')} icon={<MapPin size={19}/>}/>
-      <Kpi label={t('Current water level','Niveau d’eau actuel','مستوى المياه الحالي')} value={s?.stale ? '—' : level} unit={unit} sub={s?.stale ? t('Stale observation','Mesure périmée','قياس قديم') : optional(r?.rise_rate_cm_per_min,' cm/min')} icon={<Waves size={19}/>} tone="blue"/>
+      <Kpi label={hardware ? t('Filtered water level','Niveau d’eau filtré','مستوى المياه المصفّى') : t('Current water level','Niveau d’eau actuel','مستوى المياه الحالي')} value={s?.stale ? '—' : level} unit={level === '—' || s?.stale ? undefined : unit}
+        sub={s?.stale ? t('Stale observation','Mesure périmée','قياس قديم') : imputed ? t('Imputed value','Valeur imputée','قيمة مُقدّرة') : optional(r?.rise_rate_cm_per_min,' cm/min')} icon={<Waves size={19}/>} tone="blue"/>
       <Kpi label={t('Flood risk level','Risque d’inondation','خطر الفيضان')} value={<Status risk={s?.risk||'UNKNOWN'}/>} sub={t('Observed · rule based','Observé · règles','مرصود · قائم على القواعد')} icon={<ShieldAlert size={19}/>} tone="amber"/>
-      {hardware ? <Kpi label={t('Water-level rise','Vitesse de montée','سرعة الارتفاع')} value={optional(s?.stale ? null : r?.rise_rate_cm_per_min)} unit="cm/min" icon={<Activity size={19}/>} tone="blue"/> :
+      {hardware ? <Kpi label={t('Filtered change rate','Vitesse de variation filtrée','سرعة التغير المصفّاة')} value={optional(rate)} unit={rate == null ? undefined : 'cm/min'} sub={trend} icon={<Activity size={19}/>} tone="blue"/> :
       <Kpi label={t('Recent rainfall','Pluie récente','الأمطار الأخيرة')} value={optional(o.rainfall_mm)} unit="mm" sub={t('Last 6 hours','6 dernières heures','آخر ٦ ساعات')} icon={<CloudRain size={19}/>} tone="blue"/>}
       <Kpi label={t('Active alerts','Alertes actives','التنبيهات النشطة')} value={String(o.active_alerts).padStart(2,'0')} sub={o.critical_alerts+' '+t('critical','critiques','حرجة')+' · '+o.unacknowledged+' '+t('unacknowledged','non acquittées','لم يتم إقرارها')} icon={<Bell size={19}/>} tone="red"/>
       <Kpi label={t('System health','Santé du système','صحة النظام')} value={optional(o.health_percent)} unit="%" sub={o.healthy+' / '+o.station_count+' '+t('healthy stations','stations opérationnelles','محطات سليمة')} icon={<HeartPulse size={19}/>}/>
     </div>
+    {s && hardware && <AiRiskSummary station={s} polling={connected ? undefined : stationPollingMs}/>}
     {s && hardware && <Card title={t('Station communication','Communication de la station','اتصال المحطة')}>
       <CommunicationDetails station={s}/>
     </Card>}
     {hardware && !r && <State empty/>}
     <div className="overview-grid"><Card title={t('Water level monitoring','Suivi du niveau d’eau','مراقبة مستوى المياه')} detail={s?.name+' · '+s?.id}
       action={<div className="segmented">{Object.keys(ranges).map(v => <button key={v} aria-pressed={range===v} onClick={()=>setRange(v)}>{v}</button>)}</div>}>
-      <div className="chart-summary"><strong>{level} <small>{unit}</small></strong><span>{s?.stale ? t('Stale','Périmée','قديم') : optional(r?.rise_rate_cm_per_min,' cm/min')}</span><Timestamp value={s?.last_update}/></div>
+      <div className="chart-summary"><strong>{level} <small>{unit}</small></strong><span>{s?.stale ? t('Stale','Périmée','قديم') : imputed ? t('Imputed value','Valeur imputée','قيمة مُقدّرة') : optional(r?.rise_rate_cm_per_min,' cm/min')}</span><Timestamp value={s?.last_update}/></div>
       <State loading={history.isLoading} error={history.error}/>
-      {history.data && <Chart rows={history.data.items} settings={s?.settings} meters={meters}/>}
+      {history.data && history.data.total > history.data.items.length &&
+        <small>{t('Showing the latest 4,000 acquisitions in this period.','Affichage des 4 000 dernières acquisitions de cette période.','عرض آخر ٤٠٠٠ قراءة في هذه الفترة.')}</small>}
+      {history.data && <Chart rows={history.data.items} metric={hardware ? 'water_level_filtered_cm' : 'water_level_cm'} settings={s?.settings} meters={meters}/>}
     </Card><Card title={t('Flood risk map','Carte des crues','خريطة مخاطر الفيضانات')} detail={t('Monitoring network across Tunisia','Réseau de surveillance en Tunisie','شبكة المراقبة في تونس')} action={<Link to="/expert/map" aria-label="Map"><ArrowUpRight size={19}/></Link>} className="map-card">
       {hardware && !o.stations.some(site => site.latitude != null && site.longitude != null) ? <State empty/> : <RiskMap stations={o.stations}/>}
     </Card></div>
@@ -178,20 +199,28 @@ export function TelemetryValues({ s, meters }: {s:Station;meters:boolean}) {
   const { t } = useLocale()
   const r = s.latest
   const hardware = s.source === 'HARDWARE'
-  const hardwareData = [
+  const rate = hardware && s.stale ? null : r?.rise_rate_cm_per_min
+  const trend = useWaterTrend(rate)
+  const hardwareData: [string, ReactNode][] = [
     ['ESP32',s.health],
     ['HC-SR04',r ? (r.sensor_valid ? t('Valid','Valide','صالح') : r.fault_code || t('Invalid','Invalide','غير صالح')) : '—'],
     [t('Ultrasonic distance','Distance ultrasonique','مسافة الموجات فوق الصوتية'),optional(r?.distance_cm,' cm')],
+    [t('Filtered water level','Niveau d’eau filtré','مستوى المياه المصفّى'),r?.water_level_filtered_cm == null ? '—' : <>
+      {water(r.water_level_filtered_cm,meters)} {meters?'m':'cm'}
+      {r.is_imputed && <small> · {t('Imputed value','Valeur imputée','قيمة مُقدّرة')}</small>}</>],
     [t('Red LED command','Commande LED rouge','أمر المصباح الأحمر'),r?.red_led_active == null ? '—' : r.red_led_active ? t('On','Activée','مفعّل') : t('Off','Désactivée','متوقف')],
+    [t('Buzzer command','Commande du buzzer','أمر الجرس'),r?.local_alert_active == null ? '—' : <>{r.local_alert_active ? t('On','Activée','مفعّل') : t('Off','Désactivée','متوقف')}
+      <br/><small>{t('Reported command · no physical feedback','Commande déclarée · sans retour physique','أمر مُبلّغ عنه · دون تحقق فعلي')}</small></>],
     [t('Measurement received by API','Mesure reçue par l’API','استلام القياس'),formatTime(r?.received_at)]
   ]
   const data = [
-    [t('Water level','Niveau d’eau','مستوى المياه'),r?.sensor_valid ? water(r.water_level_cm,meters)+' '+(meters?'m':'cm'):'—'],
-    [t('Rise rate','Vitesse de montée','سرعة الارتفاع'),optional(r?.rise_rate_cm_per_min,' cm/min')],
+    [hardware ? t('Raw water level','Niveau d’eau brut','مستوى المياه الخام') : t('Water level','Niveau d’eau','مستوى المياه'),r?.sensor_valid ? water(r.water_level_cm,meters)+' '+(meters?'m':'cm'):'—'],
+    [hardware ? t('Filtered change rate','Vitesse de variation filtrée','سرعة التغير المصفّاة') : t('Water-level change rate','Vitesse de variation du niveau','سرعة تغير المستوى'),rate == null
+      ? '—' : hardware ? optional(rate,' cm/min')+' · '+trend : optional(rate,' cm/min')],
     ...(!hardware ? [[t('Flow','Débit','التدفق'),optional(r?.flow_rate_l_min,' L/min')]] : []),
-    ...(!hardware || r?.rainfall_mm != null ? [[t('Rainfall','Pluie','الأمطار'),optional(r?.rainfall_mm,' mm')]] : []),
+    ...(!hardware ? [[t('Rainfall','Pluie','الأمطار'),optional(r?.rainfall_mm,' mm')]] : []),
     [t('Sensor validity','Validité du capteur','صلاحية المستشعر'),r ? (r.sensor_valid ? t('Valid','Valide','صالح') : t('Invalid','Invalide','غير صالح')):'—'],
-    ...(!hardware || r?.battery_percent != null || r?.battery_voltage_v != null ? [[t('Battery','Batterie','البطارية'),optional(r?.battery_percent,' %')+' / '+optional(r?.battery_voltage_v,' V')]] : []),
+    ...(!hardware ? [[t('Battery','Batterie','البطارية'),optional(r?.battery_percent,' %')+' / '+optional(r?.battery_voltage_v,' V')]] : []),
     ...(!hardware || r?.mains_available != null ? [[t('Supply','Alimentation','التغذية'),optional(r?.power_source)]] : []),
     ...(!hardware ? [
       ['LoRa',s.health==='OFFLINE'?t('Offline','Hors ligne','غير متصل'):r?.lora_connected ? t('Connected','Connecté','متصل'):'—'],
@@ -202,7 +231,7 @@ export function TelemetryValues({ s, meters }: {s:Station;meters:boolean}) {
     [t('Firmware','Firmware','البرنامج الثابت'),optional(r?.firmware_version)],
     ...(hardware ? hardwareData : [])
   ]
-  return <><div className="list-row"><Status risk={s.risk}/><strong>{s.health}</strong>{s.stale&&<span className="warning-text">{t('Stale observation','Observation périmée','قياس قديم')}</span>}</div>
+  return <><div className="list-row"><span>{hardware && <span>{t('Observed risk','Risque observé','الخطر المرصود')}</span>} <Status risk={s.risk}/></span><strong>{s.health}</strong>{s.stale&&<span className="warning-text">{t('Stale observation','Observation périmée','قياس قديم')}</span>}</div>
     {hardware && <CommunicationDetails station={s}/>}
     <dl className="details">{data.map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl></>
 }
@@ -213,8 +242,9 @@ export function LivePage() {
   const history = useChartHistory(station?.id)
   if (!station) return null
   return <><Card title={station.name} detail={station.id}><TelemetryValues s={station} meters={meters}/></Card>
+    {station.source === 'HARDWARE' && <AiRiskSummary station={station} polling={connected ? undefined : stationPollingMs}/>}
     {!connected && <p className="state">{t('Live connection unavailable. Retrying…','Connexion directe indisponible. Nouvelle tentative…','الاتصال المباشر غير متاح. جارٍ إعادة المحاولة…')}</p>}
-    <Card title={t('Live water level','Niveau en direct','مستوى المياه المباشر')}><State loading={history.isLoading} error={history.error}/>{history.data&&<Chart rows={history.data.items} settings={station.settings} meters={meters}/>}</Card>
+    <Card title={t('Live water level','Niveau en direct','مستوى المياه المباشر')}><State loading={history.isLoading} error={history.error}/>{history.data&&<Chart rows={history.data.items} metric={station.source === 'HARDWARE' ? 'water_level_filtered_cm' : 'water_level_cm'} settings={station.settings} meters={meters}/>}</Card>
     {station.source !== 'HARDWARE' && <Card title={t('Water flow','Débit','تدفق المياه')}>{history.data&&<Chart rows={history.data.items} metric="flow_rate_l_min"/>}</Card>}</>
 }
 

@@ -9,3 +9,6 @@ python-dotenv>=1,<2
 Pillow>=10,<14
 httpx>=0.28,<1
 pytest>=8,<10
+pandas>=2.2,<4
+scikit-learn>=1.5,<2
+xgboost-cpu==3.4.1

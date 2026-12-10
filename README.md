@@ -1,6 +1,6 @@
 # TRIKNA
 
-TRIKNA is a flood-monitoring prototype for road crossings in Tunisia. The public site supports route checks, a flood map and citizen reports. The expert workspace provides live monitoring, forecasts, alerts, device health, historical exports, reports, settings and a Simulation Lab. The demo uses six synthetic crossings and one primary virtual laboratory station. Road decisions remain with the responsible authority.
+TRIKNA monitors flood conditions at crossings in Tunisia. The public site provides a flood map and citizen reports. In HARDWARE mode the expert workspace monitors the physical station, its Wi-Fi or LoRa communication path, raw and filtered levels, observed alerts, automatic XGBoost risk scores, historical exports and reports. The Simulation Lab is available in the separate simulation mode.
 
 ## Run with Docker
 
@@ -65,7 +65,7 @@ Run browser tests against the live development stack with the demo credentials. 
 ## Project layout
 
 ```text
-backend/app/           FastAPI, data models, risk, routes, predictions and simulator controls
+backend/app/           FastAPI, data models, monitoring, predictions and simulator controls
 backend/migrations/    Alembic revisions
 backend/tests/         API, persistence and simulator integration tests
 frontend/src/          Expert and public React interfaces

@@ -4,13 +4,19 @@ test.beforeEach(async ({page}) => {
   await page.route('https://tile.openstreetmap.org/**', route => route.abort())
 })
 
-test('citizen route, report and mobile RTL',async({page})=>{
+test('citizen flood map, report and mobile RTL',async({page})=>{
+  const itineraryRequests: string[] = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/v1/routes/')) itineraryRequests.push(request.url())
+  })
   await page.goto('/')
-  await expect(page.getByRole('heading',{name:/Avant de partir/})).toBeVisible()
+  await expect(page.getByRole('heading',{name:'Surveillance des crues'})).toBeVisible()
+  await expect(page.getByText('Passage simulé',{exact:true}).first()).toBeVisible()
+  await expect(page.getByRole('button',{name:'Vérifier mon trajet'})).toHaveCount(0)
   await page.screenshot({path:'test-results/public-desktop.png',fullPage:true})
-  await page.getByRole('button',{name:'Vérifier mon trajet'}).click()
-  await expect(page.getByRole('heading',{name:'Trajets simulés'})).toBeVisible()
-  await page.getByRole('button',{name:/Alternative/}).click()
+  await page.getByRole('link',{name:'Carte des crues'}).last().click()
+  await expect(page.getByRole('heading',{name:'Carte des crues'})).toBeVisible()
+  await expect(page.locator('.leaflet-interactive.leaflet-marker-icon, .leaflet-overlay-pane circle, .leaflet-overlay-pane path').nth(1)).toBeVisible()
   await page.getByRole('link',{name:'Signaler'}).click()
   await page.getByLabel('Lieu',{exact:true}).fill('C35 Mornag')
   await page.getByLabel('Description',{exact:true}).fill('Water visible on the road shoulder.')
@@ -22,6 +28,7 @@ test('citizen route, report and mobile RTL',async({page})=>{
   await expect(page.locator('html')).toHaveAttribute('dir','rtl')
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390)
   await page.screenshot({path:'test-results/citizen-mobile-rtl.png',fullPage:true})
+  expect(itineraryRequests).toEqual([])
 })
 
 test('expert navigation and live WebSocket update',async({page,request})=>{

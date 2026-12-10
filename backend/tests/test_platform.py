@@ -105,8 +105,10 @@ def test_predictions_public_reports_and_restart(platform):
         data = client.post(path,headers=expert,json={"mode":model,"baseline":baseline}).json()
         assert data["available"] and data["source"]==model and data["points"]
     assert not client.post(path,headers=expert,json={"mode":"REAL_MODEL"}).json()["available"]
-    route = client.post(API+"/routes/check",json={"departure":"Tunis","destination":"Nabeul","departure_time":iso(),"transport":"car"}).json()
-    assert route["source"]=="SIMULATED" and len(route["routes"])==2
+    stations = client.get(API + "/public/stations").json()
+    assert stations and all(row["source"] == "SIMULATED" for row in stations)
+    assert client.get(API + "/routes/options").status_code == 404
+    assert client.post(API + "/routes/check", json={}).status_code == 404
     form = {"category":"ford","description":"Water across the crossing","location":"Jendouba"}
     rejected = client.post(API+"/citizen-reports",data=form,files={"photo":("fake.png",b"not png","image/png")})
     assert rejected.status_code==422

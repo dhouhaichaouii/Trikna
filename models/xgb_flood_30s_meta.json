@@ -1,0 +1,31 @@
+{
+  "features": [
+    "level_cm",
+    "lag_1s_cm",
+    "rise_rate_1s_cm_s",
+    "lag_3s_cm",
+    "rise_rate_3s_cm_s",
+    "lag_5s_cm",
+    "rise_rate_5s_cm_s",
+    "lag_10s_cm",
+    "rise_rate_10s_cm_s",
+    "lag_20s_cm",
+    "rise_rate_20s_cm_s",
+    "mean_5s_cm",
+    "std_5s_cm",
+    "mean_10s_cm",
+    "std_10s_cm",
+    "mean_20s_cm",
+    "std_20s_cm",
+    "acceleration_5s_cm_s2",
+    "rain_forecast_mean_10s",
+    "rain_forecast_mean_20s",
+    "rain_forecast_mean_30s",
+    "rain_forecast_max_30s"
+  ],
+  "threshold": 0.5900000000000001,
+  "k_confirm": 3,
+  "level_alert_cm": 5.0,
+  "horizon_seconds": 30,
+  "target": "target_30s"
+}

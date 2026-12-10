@@ -1,6 +1,7 @@
 import { lazy, useState, type FormEvent } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
+import { HardwarePredictionPage } from './ai-prediction'
 import { call, download, formatTime, optional, useApi } from './api'
 import { Card, metrics, State, type Metric } from './components'
 import { AlertRows, stationPollingMs, TelemetryValues, useChartHistory, useExpert, water } from './expert'
@@ -28,6 +29,14 @@ function dates(start:string,end:string) {
 }
 
 export function PredictionPage() {
+  const {station,connected} = useExpert()
+  if (!station) return null
+  return station.source === 'HARDWARE'
+    ? <HardwarePredictionPage station={station} polling={connected ? undefined : stationPollingMs}/>
+    : <SimulationPredictionPage/>
+}
+
+function SimulationPredictionPage() {
   const {t} = useLocale()
   const {station,meters} = useExpert()
   const base = '/stations/'+station?.id+'/predictions'
@@ -41,21 +50,17 @@ export function PredictionPage() {
       horizons:horizons.trim()?horizons.split(',').map(v=>Number(v.trim())):null,unit })
   }
   const p = prediction.data
-  const hardware = station?.source === 'HARDWARE'
   return <><Card title={t('Forecast configuration','Configuration des prévisions','إعدادات التوقع')}>
     <form className="filters" onSubmit={submit}>
-      {hardware ? <p>{t('REAL_MODEL · horizons from the model manifest','REAL_MODEL · horizons du manifeste','REAL_MODEL · الآفاق من البيان')}</p> : <>
       <label>{t('Model','Modèle','النموذج')}<select value={mode} onChange={e=>setMode(e.target.value)}><option value="">{t('Server default','Défaut serveur','افتراضي الخادم')}</option>
         <option>MOCK</option><option value="persistence">BASELINE · Persistence</option><option value="trend">BASELINE · Trend</option><option>REAL_MODEL</option></select></label>
       <label>{t('Horizons','Horizons','الآفاق')}<input value={horizons} pattern="[0-9]+(, *[0-9]+)*" onChange={e=>setHorizons(e.target.value)}/></label>
       <label>{t('Time unit','Unité de temps','وحدة الزمن')}<select value={unit} onChange={e=>{setUnit(e.target.value);setHorizons(e.target.value==='hours'?'1,2,3':e.target.value==='minutes'?'1,2,5':'30,60,120')}}>
         <option value="seconds">{t('Seconds','Secondes','ثوانٍ')}</option><option value="minutes">{t('Minutes','Minutes','دقائق')}</option><option value="hours">{t('Hours','Heures','ساعات')}</option>
       </select></label>
-      </>}
       <button className="primary" disabled={!station||run.isPending}>{t('Generate forecast','Générer une prévision','إنشاء توقع')}</button>
     </form><State error={run.error||prediction.error}/>
-  </Card><Card title={hardware ? t('Observed water level and model results','Niveau observé et résultats du modèle','مستوى المياه المرصود ونتائج النموذج') :
-    t('Observed and predicted water level','Niveau observé et prévu','المنسوب المرصود والمتوقع')}>
+  </Card><Card title={t('Observed and predicted water level','Niveau observé et prévu','المنسوب المرصود والمتوقع')}>
     <p>{t('Latest measurement','Dernière mesure','آخر قياس')} · {station?.latest?.sensor_valid ? water(station.latest.water_level_cm,meters)+' '+(meters?'m':'cm') : '—'} · {formatTime(station?.last_update)} {station?.stale ? t('· stale','· périmée','· قديم'):''}</p>
     {history.data&&<Chart rows={history.data.items} forecast={p?.points} settings={station?.settings} meters={meters}/>}
     <State loading={prediction.isLoading} empty={!prediction.isPending && !p}/>
@@ -73,15 +78,16 @@ export function PredictionPage() {
 
 export function AlertsPage() {
   const {t} = useLocale()
-  const {stations} = useExpert()
+  const {stations,connected} = useExpert()
   const [station,setStation] = useState(''), [severity,setSeverity] = useState(''), [status,setStatus] = useState('')
   const [start,setStart] = useState(''), [end,setEnd] = useState('')
   const p = dates(start,end)
   if(station) p.set('station_id',station)
   if(severity) p.set('severity',severity)
   if(status) p.set('status',status)
-  const alerts = useApi<Alert[]>('/alerts?'+p)
-  const reports = useApi<CitizenReport[]>('/citizen-reports')
+  const polling = connected ? undefined : stationPollingMs
+  const alerts = useApi<Alert[]>('/alerts?'+p,true,polling)
+  const reports = useApi<CitizenReport[]>('/citizen-reports',true,polling)
   const client = useQueryClient()
   const action = useMutation({mutationFn:({path,method,body}:{path:string;method:string;body?:unknown})=>call(path,method,body),
     onSuccess:()=>client.invalidateQueries()})
@@ -121,24 +127,32 @@ export function DevicesPage() {
 
 export function HistoryPage() {
   const {t} = useLocale()
-  const {station,meters} = useExpert()
-  const [start,setStart] = useState(''), [end,setEnd] = useState(''), [page,setPage] = useState(0), [metric,setMetric] = useState<Metric>('water_level_cm')
+  const {station,meters,connected} = useExpert()
+  const hardware = station?.source === 'HARDWARE'
+  const [start,setStart] = useState(''), [end,setEnd] = useState(''), [page,setPage] = useState(0), [metric,setMetric] = useState<Metric>(hardware ? 'water_level_filtered_cm' : 'water_level_cm')
   const params = dates(start,end)
   const filters = params.toString()
   const path = '/stations/'+station?.id+'/history?'+filters
-  const rows = useApi<History>(path+'&limit=25&offset='+page*25,!!station)
-  const chart = useApi<History>(path+'&limit=4000',!!station)
+  const polling = connected ? undefined : stationPollingMs
+  const rows = useApi<History>(path+'&limit=25&offset='+page*25,!!station,polling)
+  const chart = useApi<History>(path+'&limit=4000',!!station,polling)
   const csv = useMutation({mutationFn:()=>download('/reports/export?station_id='+station?.id+'&'+filters,'telemetry.csv')})
-  const shownUnit = metric==='water_level_cm'&&meters ? 'm' : metrics[metric][3]
+  const levelMetric = metric === 'water_level_cm' || metric === 'water_level_filtered_cm'
+  const shownUnit = levelMetric && meters ? 'm' : metrics[metric][3]
   return <Card title={t('Stored telemetry','Télémétrie enregistrée','القياسات المخزنة')}>
     <div className="filters">
       <DateFilters start={start} end={end} onStart={s=>{setStart(s);setPage(0)}} onEnd={s=>{setEnd(s);setPage(0)}}/>
-      <label>{t('Measurement','Mesure','القياس')}<select value={metric} onChange={e=>setMetric(e.target.value as Metric)}>{Object.entries(metrics).filter(([k])=>station?.source !== 'HARDWARE' || ['water_level_cm','rise_rate_cm_per_min'].includes(k)).map(([k,[en,fr,ar]])=><option value={k} key={k}>{t(en,fr,ar)}</option>)}</select></label>
+      <label>{t('Measurement','Mesure','القياس')}<select value={metric} onChange={e=>setMetric(e.target.value as Metric)}>{Object.entries(metrics).filter(([k])=>hardware ? ['water_level_cm','water_level_filtered_cm','rise_rate_cm_per_min'].includes(k) : k !== 'water_level_filtered_cm').map(([k,[en,fr,ar]])=><option value={k} key={k}>{hardware && k === 'water_level_cm' ? t('Raw water level','Niveau d’eau brut','مستوى المياه الخام') : hardware && k === 'rise_rate_cm_per_min' ? t('Filtered change rate','Vitesse de variation filtrée','سرعة التغير المصفّاة') : t(en,fr,ar)}</option>)}</select></label>
       <button className="secondary" disabled={!station||csv.isPending} onClick={()=>csv.mutate()}>CSV</button>
     </div><State loading={rows.isLoading} error={rows.error||chart.error||csv.error}/>
+    {chart.data && chart.data.total > chart.data.items.length &&
+      <small>{t('Chart limited to the latest 4,000 acquisitions.','Graphique limité aux 4 000 dernières acquisitions.','يقتصر الرسم على آخر ٤٠٠٠ قراءة.')}</small>}
     {chart.data&&<Chart rows={chart.data.items} metric={metric} meters={meters} settings={station?.settings}/>}
     {rows.data&&<><div className="table-wrap"><table><thead><tr><th>{t('Measurement time','Heure de mesure','وقت القياس')}</th><th>{t('Value','Valeur','القيمة')} ({shownUnit})</th><th>{t('Sensor quality','Qualité capteur','جودة المستشعر')}</th><th>{t('Source','Source','المصدر')}</th></tr></thead>
-    <tbody>{rows.data.items.map(r=><tr key={r.message_id}><td>{formatTime(r.timestamp)}</td><td>{metric==='water_level_cm' ? (r.sensor_valid?water(r[metric],meters):'—') : optional(r[metric])}</td><td>{r.fault_code || (r.sensor_valid?t('Valid','Valide','صالح'):t('Invalid','Invalide','غير صالح'))}</td><td>{r.source}</td></tr>)}</tbody></table></div>
+    <tbody>{rows.data.items.map(r=><tr key={r.message_id}><td>{formatTime(r.timestamp)}</td><td>
+      {levelMetric ? water(metric === 'water_level_cm' && !r.sensor_valid ? null : r[metric],meters) : optional(r[metric])}
+      {metric === 'water_level_filtered_cm' && r.is_imputed && <small> · {t('Imputed','Imputé','مُقدّر')}</small>}
+    </td><td>{r.fault_code || (r.sensor_valid?t('Valid','Valide','صالح'):t('Invalid','Invalide','غير صالح'))}</td><td>{r.source}</td></tr>)}</tbody></table></div>
     <div className="pager"><button className="secondary" disabled={!page} onClick={()=>setPage(page-1)}>{t('Previous','Précédent','السابق')}</button>
       <span>{rows.data.total ? page*25+1 : 0}–{Math.min((page+1)*25,rows.data.total)} / {rows.data.total}</span>
       <button className="secondary" disabled={(page+1)*25>=rows.data.total} onClick={()=>setPage(page+1)}>{t('Next','Suivant','التالي')}</button></div></>}
@@ -147,10 +161,10 @@ export function HistoryPage() {
 
 export function ReportsPage() {
   const {t} = useLocale()
-  const {station,meters} = useExpert()
+  const {station,meters,connected} = useExpert()
   const [start,setStart] = useState(''), [end,setEnd] = useState('')
   const filters = 'station_id='+station?.id+'&'+dates(start,end)
-  const query = useApi<Report>('/reports/summary?'+filters,!!station)
+  const query = useApi<Report>('/reports/summary?'+filters,!!station,connected ? undefined : stationPollingMs)
   const csv = useMutation({mutationFn:()=>download('/reports/export?kind=report&'+filters,'station-report.csv')})
   const r = query.data
   return <Card title={t('Station report','Rapport de station','تقرير المحطة')} detail={station?.name}>
@@ -159,12 +173,16 @@ export function ReportsPage() {
       <button className="secondary" disabled={!r} onClick={()=>window.print()}>{t('Print','Imprimer','طباعة')}</button>
     </div><State loading={query.isLoading} error={query.error||csv.error}/>
     {r&&<><dl className="details">
-      <div><dt>{t('Maximum water level','Niveau maximal','أعلى مستوى مياه')}</dt><dd>{water(r.maximum_cm,meters)} {meters?'m':'cm'}</dd></div>
+      <div><dt>{r.source === 'HARDWARE' ? t('Maximum raw level','Niveau brut maximal','أقصى مستوى خام') : t('Maximum water level','Niveau maximal','أعلى مستوى مياه')}</dt><dd>{r.maximum_cm == null ? '—' : water(r.maximum_cm,meters)+' '+(meters?'m':'cm')}</dd></div>
+      {r.source === 'HARDWARE' && <>
+        <div><dt>{t('Maximum filtered level','Niveau filtré maximal','أقصى مستوى مصفّى')}</dt><dd>{r.maximum_filtered_cm == null ? '—' : water(r.maximum_filtered_cm,meters)+' '+(meters?'m':'cm')}</dd></div>
+        <div><dt>{t('Maximum filtered change rate','Vitesse de variation filtrée maximale','أقصى سرعة تغير مصفّاة')}</dt><dd>{optional(r.maximum_rise_rate_cm_per_min,' cm/min')}</dd></div>
+      </>}
       <div><dt>{t('Valid sample share','Part de mesures valides','نسبة العينات الصالحة')}</dt><dd>{optional(r.availability,'%')}</dd></div>
       <div><dt>{t('Invalid measurements','Mesures invalides','قياسات غير صالحة')}</dt><dd>{r.invalid} / {r.count}</dd></div>
       <div><dt>{t('Communication interruptions','Interruptions de communication','انقطاعات الاتصال')}</dt><dd>{r.communication_interruptions}</dd></div>
       <div><dt>{t('Source','Source','المصدر')}</dt><dd>{r.source}</dd></div></dl>
-    <Chart rows={r.levels} settings={station?.settings} meters={meters}/>
+    <Chart rows={r.levels} metric={r.source === 'HARDWARE' ? 'water_level_filtered_cm' : 'water_level_cm'} settings={station?.settings} meters={meters}/>
     <h2>{t('Recorded alerts','Alertes enregistrées','التنبيهات المسجلة')}</h2><AlertRows alerts={r.alerts}/>
     <h2>{t('Maintenance','Maintenance','الصيانة')}</h2><State empty={!r.maintenance.length}/>{r.maintenance.map(m=><div className="list-row" key={m.id}>{m.description}<span>{formatTime(m.timestamp)}</span></div>)}</>}
   </Card>
@@ -175,7 +193,7 @@ export function SettingsPage() {
   const {station,meters,setMeters} = useExpert()
   return <><Card title={t('Dashboard preferences','Préférences du tableau de bord','تفضيلات اللوحة')}>
     <div className="filters"><label>{t('Water-level unit','Unité du niveau d’eau','وحدة مستوى المياه')}<select value={meters?'m':'cm'} onChange={e=>setMeters(e.target.value==='m')}><option>cm</option><option>m</option></select></label><LanguagePicker/></div>
-    <div className="list-row"><Link to="/expert/predictions">{t('Prediction mode and horizons','Mode et horizons de prévision','وضع وآفاق التوقع')}</Link>{station?.source==='SIMULATED'&&<Link to="/expert/simulation">{t('Demo configuration','Configuration démo','إعدادات المحاكاة')}</Link>}</div>
+    <div className="list-row"><Link to="/expert/predictions">{t('AI forecasts','Prévisions IA','توقعات الذكاء الاصطناعي')}</Link>{station?.source==='SIMULATED'&&<Link to="/expert/simulation">{t('Demo configuration','Configuration démo','إعدادات المحاكاة')}</Link>}</div>
   </Card>{station&&<StationForm key={station.id+JSON.stringify(station.settings)} station={station}/>}</>
 }
 
@@ -184,14 +202,16 @@ function StationForm({station}:{station:Station}) {
   const save = useAction<Settings>('/stations/'+station.id+'/settings','PATCH')
   const [settings,setSettings] = useState(station.settings)
   const fixedTimeout = station.source === 'HARDWARE' && station.id === 'TRIKNA-LAB'
+  const maxLevel = station.max_water_level_cm ?? station.tank_height_cm
   const labels = [
-    ['warning',t('Warning threshold (cm)','Seuil de vigilance (cm)','عتبة التحذير (سم)'),.01,3000,.01],
-    ['critical',t('Critical threshold (cm)','Seuil critique (cm)','العتبة الحرجة (سم)'),.01,3000,.01],
+    ['warning',t('Warning threshold (cm)','Seuil de vigilance (cm)','عتبة التحذير (سم)'),.01,maxLevel ?? 3000,.01],
+    ['critical',t('Critical threshold (cm)','Seuil critique (cm)','العتبة الحرجة (سم)'),.01,maxLevel ?? 3000,.01],
     ['stale_seconds',t('Stale-data timeout (s)','Délai de péremption (s)','مهلة تقادم البيانات (ث)'),5,86400,1],
     ['sampling_seconds',t('Sampling interval (s)','Intervalle de mesure (s)','فاصل القياس (ث)'),.25,3600,.25],
   ] as const
   return <Card title={station.name} detail={station.region+' · '+station.id}>
-    {station.hardware_profile && <p>{station.hardware_profile} · {station.tank_height_cm} cm · {t('Ramp','Rampe','منحدر')} {station.ramp_height_cm} cm</p>}
+    {station.hardware_profile && <p>{station.hardware_profile}{maxLevel != null &&
+      <> · {t('Maximum measurable level','Niveau maximal mesurable','أقصى مستوى قابل للقياس')} {maxLevel} cm</>}</p>}
     <p>{station.source === 'HARDWARE' ? t('Dashboard settings only. Apply calibration, sampling and thresholds separately in the ESP32 firmware.',
       'Réglages du tableau de bord. Appliquez séparément l’étalonnage, l’échantillonnage et les seuils au firmware ESP32.',
       'إعدادات اللوحة فقط. اضبط المعايرة وأخذ العينات والعتبات في برنامج ESP32 بشكل مستقل.') :
@@ -207,6 +227,12 @@ function StationForm({station}:{station:Station}) {
 }
 
 export function SimulationPage() {
+  const system = useApi<{simulation_enabled:boolean}>('/health')
+  if (!system.data) return <State loading={system.isPending} error={system.error}/>
+  return system.data.simulation_enabled ? <SimulationLab/> : <Navigate to="/expert" replace/>
+}
+
+function SimulationLab() {
   const {t} = useLocale()
   const client = useQueryClient()
   const simulation = useApi<Simulation>('/simulation/status',true,1200)

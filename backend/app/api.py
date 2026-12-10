@@ -2,6 +2,7 @@ import asyncio
 import csv
 from datetime import datetime, timedelta
 from io import BytesIO, StringIO
+from itertools import pairwise
 from time import time_ns
 from typing import Annotated, Literal
 
@@ -13,11 +14,11 @@ from sqlalchemy import func, select, text
 
 from .config import SIM_ENABLED, SOURCE, iso, now, setting, station_stale_seconds
 from .db import Alert, Audit, CitizenReport, DeviceEvent, Maintenance, Prediction, Session, Station, StationConfig, User
-from .monitoring import alert_dict, alerts_for, condition, ingest, observation, observations, options, snapshot, station
+from .monitoring import alert_dict, alerts_for, condition, ingest, measurement_limit, observation_series, observations, options, snapshot, station
 from .prediction import forecast
 from .realtime import publish
-from .routes import DEMO_ROUTES, MockRouteProvider, RouteProvider, check, check_real, routing_available
-from .schema import ForecastRequest, Login, ReportStatus, RouteRequest, StationId, StationSettings, Telemetry
+from .schema import ForecastRequest, Login, ReportStatus, StationId, StationSettings, Telemetry
+from . import xgb_prediction
 from .security import expert, ingest_identity, token, verify_password
 
 router = APIRouter()
@@ -82,7 +83,7 @@ def overview(actor: Operator, station_id: StationId | None = None):
         healthy = sum(s["health"] == "ONLINE" for s in stations)
         active = [a for s in stations for a in s["alerts"]]
         rain = []
-        if row:
+        if row and SOURCE == "SIMULATED":
             for obs in db.scalars(observations(db, row["id"], iso(now()-timedelta(hours=6)))):
                 if obs.payload["rainfall_mm"] is not None:
                     rain.append(obs.payload["rainfall_mm"])
@@ -122,8 +123,9 @@ def station_health(station_id: StationId, actor: Operator):
 def settings(station_id: StationId, body: StationSettings, actor: Operator):
     with Session.begin() as db:
         row = station(db, station_id)
-        if row.info.get("hardware_profile") and body.critical > row.info["tank_height_cm"]:
-            raise HTTPException(422, "Threshold exceeds laboratory tank height")
+        limit = measurement_limit(row.info)
+        if row.info.get("hardware_profile") and limit is not None and body.critical > limit:
+            raise HTTPException(422, "Threshold exceeds the configured measurement limit")
         if row.info.get("hardware_profile") and (body.reference_distance_cm is None or body.reference_distance_cm <= body.critical):
             raise HTTPException(422, "Reference distance must exceed the critical threshold")
         body.stale_seconds = station_stale_seconds(station_id, row.source, body.stale_seconds)
@@ -172,13 +174,17 @@ def history(station_id: StationId, actor: Operator, start: AwareDatetime | None 
         station(db, station_id)
         q = observations(db, station_id, *date_bounds(start, end))
         total = db.scalar(select(func.count()).select_from(q.order_by(None).subquery()))
-        return {"items": [observation(r) for r in db.scalars(q.limit(limit).offset(offset))], "total": total}
+        rows = db.scalars(q.limit(limit).offset(offset)).all()
+        return {"items": observation_series(db, rows), "total": total}
 
 
 @router.get("/stations/{station_id}/predictions", tags=["Predictions"])
 def predictions(station_id: StationId, actor: Operator):
     with Session() as db:
-        current = snapshot(db, station(db, station_id))
+        row_station = station(db, station_id)
+        if row_station.source == "HARDWARE" and xgb_prediction.model_directory():
+            return xgb_prediction.current_prediction(db, station_id)
+        current = snapshot(db, row_station)
         row = db.scalar(select(Prediction).where(Prediction.station_id == station_id).order_by(Prediction.id.desc()).limit(1))
         if row and row.data["available"] and current["risk"] == "UNKNOWN":
             return {**row.data, "available": False, "data_quality": "UNAVAILABLE", "points": [], "probability_points": [],
@@ -186,11 +192,24 @@ def predictions(station_id: StationId, actor: Operator):
         return row.data if row else None
 
 
+@router.get("/stations/{station_id}/predictions/history", tags=["Predictions"])
+def prediction_history(station_id: StationId, actor: Operator, limit: int = Query(300, ge=1, le=1200)):
+    with Session() as db:
+        row = station(db, station_id)
+        return {"items": xgb_prediction.score_history(db, station_id, limit) if row.source == "HARDWARE" else []}
+
+
 def run_forecast(station_id, body, actor):
     if SOURCE == "HARDWARE" and body.mode not in (None, "REAL_MODEL"):
         raise HTTPException(422, "Hardware stations only support the configured real model")
     with Session.begin() as db:
-        station(db, station_id)
+        row_station = station(db, station_id)
+        if row_station.source == "HARDWARE" and xgb_prediction.model_directory():
+            if body.unit not in (None, "seconds") or body.horizons not in (None, [30]):
+                raise HTTPException(422, "The XGBoost classifier uses a fixed 30-second horizon")
+            output, events = xgb_prediction.refresh_station(db, station_id)
+            audit(db, actor, "prediction.run", station_id)
+            return output, events
         output = forecast(db, station_id, body)
         events = []
         condition(db, station_id, "prediction_unavailable", not output["available"], output["generated_at"], events)
@@ -201,7 +220,7 @@ def run_forecast(station_id, body, actor):
 @router.post("/stations/{station_id}/predictions/run", tags=["Predictions"])
 async def run_prediction(station_id: StationId, body: ForecastRequest, actor: Operator):
     output, events = await asyncio.to_thread(run_forecast, station_id, body, actor)
-    publish([*events, ("prediction.updated", output)])
+    publish(events if output.get("model_profile") == xgb_prediction.PROFILE else [*events, ("prediction.updated", output)])
     return output
 
 
@@ -320,45 +339,57 @@ def review(report_id: int, body: ReportStatus, actor: Operator):
     return {"id": report_id, "status": body.status}
 
 
-@router.get("/routes/options", tags=["Citizen"])
-def route_options():
-    if SOURCE == "HARDWARE":
-        return {"places": [], "source":"HARDWARE", "available":routing_available()}
-    return {"places": sorted({p for names in DEMO_ROUTES for p in names}), "source": "SIMULATED"}
-
-
-def route_provider() -> RouteProvider:
-    return MockRouteProvider()
-
-
-@router.post("/routes/check", tags=["Citizen"])
-def check_route(body: RouteRequest, provider: Annotated[RouteProvider, Depends(route_provider)]):
-    if SOURCE != "SIMULATED":
-        return check_real(body)
-    with Session() as db:
-        return check(db, body, provider)
-
-
 def report_data(db, station_id, start, end):
     station(db, station_id)
     lo, hi = date_bounds(start, end)
-    readings = [observation(r) for r in db.scalars(observations(db, station_id, lo, hi))]
+    rows = db.scalars(observations(db, station_id, lo, hi)).all()
+    readings = observation_series(db, rows)
     alerts = [alert_dict(r) for r in db.scalars(alerts_for(db, station_id)) if (not lo or r.timestamp >= lo) and (not hi or r.timestamp <= hi)]
-    valid = [r for r in readings if r["sensor_valid"]]
+    valid = [r for r in readings if r["sensor_valid"] and r["water_level_cm"] is not None]
     events = records(db, DeviceEvent, station_id, lo, hi, limit=None)
     maintenance = records(db, Maintenance, station_id, lo, hi, limit=None)
-    return {"station_id": station_id, "source": SOURCE, "count": len(readings), "invalid": len(readings)-len(valid),
+    report = {"station_id": station_id, "source": SOURCE, "count": len(readings), "invalid": len(readings)-len(valid),
             "availability": round(100*len(valid)/len(readings), 2) if readings else None,
             "maximum_cm": max((r["water_level_cm"] for r in valid), default=None),
             "communication_interruptions": sum(e["type"] == "communication_lost" for e in events),
-            "maintenance": maintenance, "alerts": alerts}, readings
+            "maintenance": maintenance, "alerts": alerts}
+    if SOURCE == "HARDWARE":
+        report["maximum_filtered_cm"] = max(
+            (r["water_level_filtered_cm"] for r in valid if r["water_level_filtered_cm"] is not None), default=None
+        )
+        report["maximum_rise_rate_cm_per_min"] = max(
+            (r["rise_rate_cm_per_min"] for r in valid if r["rise_rate_cm_per_min"] is not None), default=None
+        )
+    return report, readings
+
+
+def report_levels(readings, stale_seconds, hardware):
+    step = max(1, (len(readings) + 599) // 600)
+    if not hardware:
+        return readings[::step]
+    indices = list(range(0, len(readings), step))
+    if indices and indices[-1] != len(readings) - 1:
+        indices.append(len(readings) - 1)
+    timeout = timedelta(seconds=stale_seconds)
+    levels = []
+    for newer, older in pairwise(indices):
+        between = readings[newer:older + 1]
+        gap = any(
+            left.get("filter_reset") or not right["sensor_valid"] or right["water_level_cm"] is None
+            or datetime.fromisoformat(left["timestamp"]) - datetime.fromisoformat(right["timestamp"]) >= timeout
+            for left, right in pairwise(between)
+        )
+        levels.append({**readings[newer], "gap_before": gap})
+    if indices:
+        levels.append({**readings[indices[-1]], "gap_before": False})
+    return levels
 
 
 @router.get("/reports/summary", tags=["Reports"])
 def summary(station_id: StationId, actor: Operator, start: AwareDatetime | None = None, end: AwareDatetime | None = None):
     with Session() as db:
         report, readings = report_data(db, station_id, start, end)
-        report["levels"] = readings[::max(1, (len(readings)+599)//600)]
+        report["levels"] = report_levels(readings, options(db, station_id)["stale_seconds"], SOURCE == "HARDWARE")
         return report
 
 
@@ -368,8 +399,11 @@ def export(station_id: StationId, actor: Operator, start: AwareDatetime | None =
     with Session() as db:
         report, readings = report_data(db, station_id, start, end)
     buffer = StringIO()
+    filtered_fields = ["water_level_filled_cm", "water_level_filtered_cm", "is_imputed"]
     if kind == "telemetry":
         fields = [*Telemetry.model_fields, "received_at", "observed_risk"]
+        if SOURCE == "HARDWARE":
+            fields.extend(filtered_fields)
         writer = csv.DictWriter(buffer, fieldnames=fields, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(reversed(readings))
@@ -381,7 +415,14 @@ def export(station_id: StationId, actor: Operator, start: AwareDatetime | None =
         writer.writerows((a["type"], a["timestamp"], a["severity"], a["active"]) for a in report["alerts"])
         writer.writerow(["maintenance", "timestamp"])
         writer.writerows((m["description"], m["timestamp"]) for m in report["maintenance"])
-        writer.writerow(["measurement_timestamp", "water_level_cm", "sensor_valid", "source"])
-        writer.writerows((row["timestamp"], row["water_level_cm"] if row["sensor_valid"] else None,
-                          row["sensor_valid"], row["source"]) for row in reversed(readings))
+        columns = ["measurement_timestamp", "water_level_cm", "sensor_valid", "source"]
+        if SOURCE == "HARDWARE":
+            columns.extend([*filtered_fields, "rise_rate_cm_per_min"])
+        writer.writerow(columns)
+        for row in reversed(readings):
+            values = [row["timestamp"], row["water_level_cm"] if row["sensor_valid"] else None,
+                      row["sensor_valid"], row["source"]]
+            if SOURCE == "HARDWARE":
+                values.extend(row[field] for field in [*filtered_fields, "rise_rate_cm_per_min"])
+            writer.writerow(values)
     return Response(buffer.getvalue(), media_type="text/csv", headers={"Content-Disposition": f"attachment; filename={station_id}-{kind}.csv"})

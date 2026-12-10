@@ -30,8 +30,10 @@ def main():
         parser.error("Invalid station ID")
     if not args.name:
         parser.error("Station name is required")
-    if args.critical > 16.9 or args.reference_distance <= args.critical:
-        parser.error("Critical threshold must fit in the tank and be below the calibrated reference distance")
+    tank_height = 16.9
+    max_level = 10.0 if args.station_id == "TRIKNA-LAB" else tank_height
+    if args.critical > max_level or args.reference_distance <= args.critical:
+        parser.error("Critical threshold must fit the measurement range and be below the calibrated reference distance")
     stale_seconds = station_stale_seconds(args.station_id, SOURCE, args.stale_seconds)
     thresholds = StationSettings(warning=args.warning, critical=args.critical, stale_seconds=stale_seconds,
                                  sampling_seconds=args.sampling_seconds, reference_distance_cm=args.reference_distance)
@@ -43,7 +45,7 @@ def main():
             parser.error("Station ID belongs to a simulated station")
         db.merge(Station(id=args.station_id, source=SOURCE, info={"name":args.name, "region":"Laboratory",
                  "latitude":None, "longitude":None, "laboratory":True, "hardware_profile":"ESP32 · HC-SR04 · Wi-Fi · red LED",
-                 "tank_height_cm":16.9, "ramp_height_cm":8.8}))
+                 "tank_height_cm":tank_height, "max_water_level_cm":max_level, "ramp_height_cm":8.8}))
         db.flush()
         db.merge(StationConfig(station_id=args.station_id, options=thresholds.model_dump()))
     print(args.station_id)

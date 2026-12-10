@@ -1,15 +1,15 @@
-"""Laboratory-only model inputs, in mm/h. Set all four before the demo."""
+"""Fixed laboratory rain assumptions for the C_22_masquage_pluie demo."""
 import math
 from types import MappingProxyType
 
 WEATHER_SOURCE = "FIXED_DEMO_ASSUMPTION"
 
-# These are already aggregated features, not a time series or observations.
+# Already aggregated inputs for pluie_presente, expressed in mm/h.
 FIXED_WEATHER_MM_H = MappingProxyType({
-    "rain_forecast_mean_10s": None,
-    "rain_forecast_mean_20s": None,
-    "rain_forecast_mean_30s": None,
-    "rain_forecast_max_30s": None,
+    "rain_forecast_mean_10s": 40.0,
+    "rain_forecast_mean_20s": 40.0,
+    "rain_forecast_mean_30s": 40.0,
+    "rain_forecast_max_30s": 40.0,
 })
 
 

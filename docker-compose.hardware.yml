@@ -17,16 +17,16 @@ services:
       DEVICE_STATION_ID: ${HARDWARE_STATION_ID:-TRIKNA-LAB}
       DEVICE_API_KEY: ${HARDWARE_DEVICE_KEY:?Set HARDWARE_DEVICE_KEY in the hardware env file}
       HARDWARE_STATION_NAME: ${HARDWARE_STATION_NAME:-Station A}
-      HARDWARE_REFERENCE_DISTANCE_CM: ${HARDWARE_REFERENCE_DISTANCE_CM:-25}
+      HARDWARE_REFERENCE_DISTANCE_CM: ${HARDWARE_REFERENCE_DISTANCE_CM:-12}
       HARDWARE_WARNING_CM: ${HARDWARE_WARNING_CM:-4}
       HARDWARE_CRITICAL_CM: ${HARDWARE_CRITICAL_CM:-5}
       HARDWARE_SAMPLING_SECONDS: ${HARDWARE_SAMPLING_SECONDS:-1}
       DEVICE_KEYS_JSON: "{}"
       MODEL_PATH: /models/trikna
-      ROUTING_URL: ${ROUTING_URL:-}
-      GEOCODING_URL: ${GEOCODING_URL:-}
+      XGB_MODEL_DIR: /models/nexus
     volumes:
       - ./ai/artifacts:/models/trikna:ro
+      - ./models:/models/nexus:ro
   simulator:
     profiles: ["simulation-only"]
     environment:
